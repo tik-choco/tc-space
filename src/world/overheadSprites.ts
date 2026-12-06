@@ -5,6 +5,7 @@ import { PRIMITIVE_AVATAR_HEIGHT } from './primitiveAvatar'
 import { wrapText } from './textWrap'
 
 const TAG_FONT = '600 44px system-ui, sans-serif'
+const CREDIT_FONT = '400 32px system-ui, sans-serif'
 const BUBBLE_FONT = '400 36px system-ui, sans-serif'
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -68,11 +69,14 @@ class CanvasSprite {
 export class NameTag extends CanvasSprite {
   private name = ''
   private color = '#ffffff'
+  private credit = ''
+  creditHeight = 0
 
-  setLabel(name: string, color: string): void {
-    if (name === this.name && color === this.color) return
+  setLabel(name: string, color: string, credit = ''): void {
+    if (name === this.name && color === this.color && credit === this.credit) return
     this.name = name
     this.color = color
+    this.credit = credit
     this.redraw()
   }
 
@@ -82,8 +86,12 @@ export class NameTag extends CanvasSprite {
     const textWidth = Math.ceil(measure.measureText(this.name).width)
     const dot = 26
     const padX = 28
-    const width = Math.max(64, textWidth + dot + 16 + padX * 2)
-    const height = 84
+    measure.font = CREDIT_FONT
+    const creditLines = wrapText(this.credit, (line) => measure.measureText(line).width, { maxWidth: 720 })
+    const creditWidth = Math.ceil(Math.max(0, ...creditLines.map((line) => measure.measureText(line).width)))
+    const width = Math.max(64, textWidth + dot + 16 + padX * 2, creditWidth + padX * 2)
+    const creditHeight = creditLines.length * 38
+    const height = 84 + creditHeight
     this.resize(width, height)
 
     const ctx = this.ctx
@@ -94,15 +102,21 @@ export class NameTag extends CanvasSprite {
 
     ctx.fillStyle = this.color
     ctx.beginPath()
-    ctx.arc(padX + dot / 2, height / 2, dot / 2, 0, Math.PI * 2)
+    ctx.arc(padX + dot / 2, creditHeight + 42, dot / 2, 0, Math.PI * 2)
     ctx.fill()
 
     ctx.font = TAG_FONT
     ctx.fillStyle = '#f2f4f8'
     ctx.textBaseline = 'middle'
-    ctx.fillText(this.name, padX + dot + 16, height / 2 + 2)
+    ctx.fillText(this.name, padX + dot + 16, creditHeight + 44)
+    ctx.font = CREDIT_FONT
+    for (const [i, line] of creditLines.entries()) {
+      ctx.fillText(line, padX, 30 + i * 38)
+    }
 
-    this.commit(0.22)
+    this.sprite.center.y = 42 / height
+    this.creditHeight = creditHeight * 0.22 / 84
+    this.commit(0.22 + this.creditHeight)
   }
 }
 

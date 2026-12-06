@@ -6,6 +6,7 @@
 // Kept free of DOM/wasm imports so it can be unit-tested in a plain node
 // environment (TextEncoder/TextDecoder are globals in node >= 18).
 
+import { isPrivateAvatarId } from '../avatar/share'
 import type {
   AnimState,
   BoxAppearance,
@@ -345,14 +346,37 @@ export function sanitizeProfile(profile: PlayerProfile): PlayerProfile {
       ? profile.color
       : FALLBACK_COLOR
   const out: PlayerProfile = { name, color }
-  if (
-    typeof profile.avatarCid === 'string' &&
-    profile.avatarCid.length > 0 &&
-    profile.avatarCid.length <= CID_MAX_LEN
-  ) {
-    out.avatarCid = profile.avatarCid
+  const shared = shareableAvatarCid(profile)
+  if (shared) {
+    out.avatarCid = shared
+    const credit = avatarCredit(profile.avatarShare?.credit)
+    if (credit) out.avatarCredit = credit
   }
   return out
+}
+
+function isWireCid(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= CID_MAX_LEN && !isPrivateAvatarId(value)
+}
+
+function avatarCredit(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim().slice(0, 500) || undefined : undefined
+}
+
+/**
+ * The avatar CID other players may be told about, or undefined for "none —
+ * show the default avatar". This is the single gate between the local
+ * profile and the wire: a model is only advertised when its terms were
+ * checked for THIS cid and allow distribution; a model that can't be shared
+ * is replaced by its licensed stand-in when there is one. Unchecked, unknown
+ * and mismatched decisions all fall closed.
+ */
+export function shareableAvatarCid(profile: PlayerProfile): string | undefined {
+  const share = profile.avatarShare
+  if (!profile.avatarCid || !share || share.cid !== profile.avatarCid) return undefined
+  const cid = share.sharedCid ?? share.cid
+  if (share.distribution === 'distributable') return isWireCid(cid) ? cid : undefined
+  return isWireCid(share.fallbackCid) && share.fallbackCid !== share.cid ? share.fallbackCid : undefined
 }
 
 /** Encodes a message for sendMessage(): kind byte followed by the JSON body. */
@@ -366,7 +390,9 @@ export function encode(msg: NetMessage): Uint8Array {
       body = { text: msg.text }
       break
     case MSG_PROFILE:
-      body = msg.profile
+      // Always through the gate: encode() must never put a model the user may
+      // not distribute (or any local-only field) on the wire.
+      body = sanitizeProfile(msg.profile)
       break
     case MSG_STATE_REQ:
       body = undefined
@@ -1425,14 +1451,10 @@ export function decode(data: Uint8Array): NetMessage | null {
       if (typeof body.color !== 'string' || !COLOR_RE.test(body.color)) return null
       const profile: PlayerProfile = { name, color: body.color }
       if (body.avatarCid !== undefined) {
-        if (
-          typeof body.avatarCid !== 'string' ||
-          body.avatarCid.length === 0 ||
-          body.avatarCid.length > CID_MAX_LEN
-        ) {
-          return null
-        }
+        if (!isWireCid(body.avatarCid)) return null
         profile.avatarCid = body.avatarCid
+        const credit = avatarCredit(body.avatarCredit)
+        if (credit) profile.avatarCredit = credit
       }
       return { kind: MSG_PROFILE, profile }
     }

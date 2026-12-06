@@ -2343,6 +2343,50 @@ body {
   flex-direction: column;
   gap: 0.5rem;
 }
+.avatar-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+.avatar-usage-title {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.avatar-usage-summary,
+.avatar-usage-fallback,
+.avatar-usage-notes {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.avatar-usage-summary.is-restricted {
+  color: var(--warn);
+  font-weight: 600;
+}
+.avatar-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+}
+.avatar-usage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+.avatar-usage-row dt {
+  color: var(--text-faint);
+}
+.avatar-usage-row dd {
+  margin: 0;
+  text-align: end;
+}
+.avatar-usage-row dd svg {
+  vertical-align: text-bottom;
+}
 .preview-actions .btn {
   inline-size: 100%;
 }

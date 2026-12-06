@@ -177,7 +177,7 @@ export class RoomSession {
       throw new Error(`invalid room id: must match ${ROOM_ID_RE}`)
     }
     const node = await ensureMistNode()
-    const session = new RoomSession(node, sanitizeProfile(profile))
+    const session = new RoomSession(node, profile)
     session.attach(roomId)
     return session
   }
@@ -273,11 +273,12 @@ export class RoomSession {
     const clean = text.trim().slice(0, TEXT_MAX_LEN)
     if (!clean) return null
     this.broadcast(encode({ kind: MSG_CHAT, text: clean }), DELIVERY_RELIABLE)
+    const { name, color, avatarCid } = sanitizeProfile(this.profile)
     return {
       fromId: this.selfId,
-      name: this.profile.name,
-      color: this.profile.color,
-      ...(this.profile.avatarCid ? { avatarCid: this.profile.avatarCid } : {}),
+      name,
+      color,
+      ...(avatarCid ? { avatarCid } : {}),
       text: clean,
       at: Date.now(),
     }
@@ -285,7 +286,7 @@ export class RoomSession {
 
   /** Rebroadcasts our profile (e.g. after publishing an avatar CID). */
   updateProfile(profile: PlayerProfile): void {
-    this.profile = sanitizeProfile(profile)
+    this.profile = profile
     if (this.closed) return
     this.broadcast(encode({ kind: MSG_PROFILE, profile: this.profile }), DELIVERY_RELIABLE)
   }

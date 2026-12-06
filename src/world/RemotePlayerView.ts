@@ -19,8 +19,8 @@ export class RemotePlayerView {
   private stateMachine: CharacterStateMachine
   private nameTag: NameTag
   private chatBubble: ChatBubble
-  /** Cached so World.tick() can key the script occupant map by name without a lookup elsewhere. */
-  private name: string
+  private profile: PlayerProfile
+  private displayedCid?: string
 
   private targetPosition = new THREE.Vector3()
   private targetYaw = 0
@@ -36,23 +36,30 @@ export class RemotePlayerView {
     this.chatBubble = new ChatBubble()
     this.root.add(this.nameTag.sprite)
     this.root.add(this.chatBubble.sprite)
-    this.name = profile.name
+    this.profile = profile
     this.setProfile(profile)
   }
 
   /** This peer's current display name — what event/onTriggerEnter hands a script (see ScriptRuntime.tick). */
   get displayName(): string {
-    return this.name
+    return this.profile.name
   }
 
   setProfile(profile: PlayerProfile): void {
-    this.name = profile.name
-    this.nameTag.setLabel(profile.name, profile.color)
+    this.profile = profile
+    this.updateNameTag()
     this.rig.setColor(profile.color)
   }
 
-  setVrm(vrm: VRM | null): void {
+  setVrm(vrm: VRM | null, cid?: string): void {
     this.rig.setVrm(vrm)
+    this.displayedCid = cid
+    this.updateNameTag()
+  }
+
+  private updateNameTag(): void {
+    const { name, color, avatarCid, avatarCredit } = this.profile
+    this.nameTag.setLabel(name, color, this.displayedCid && this.displayedCid === avatarCid ? avatarCredit : undefined)
   }
 
   /** This avatar's measured height, so an NPC can aim its gaze at THIS player's eye line rather than an assumed one (see World.collectNearbyPlayers). Tracks the equipped VRM, so it updates when a peer swaps avatars. */
@@ -93,7 +100,7 @@ export class RemotePlayerView {
     // Anchor by the bubble's BOTTOM edge, not its centre, so it grows
     // upward as lines stack instead of sinking into the name tag below it
     // (see BUBBLE_GAP_ABOVE_TAG's comment for the derivation).
-    this.chatBubble.sprite.position.set(0, tagY + BUBBLE_GAP_ABOVE_TAG + this.chatBubble.worldHeight / 2, 0)
+    this.chatBubble.sprite.position.set(0, tagY + this.nameTag.creditHeight + BUBBLE_GAP_ABOVE_TAG + this.chatBubble.worldHeight / 2, 0)
   }
 
   dispose(): void {

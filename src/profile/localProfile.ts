@@ -12,7 +12,7 @@ import type { SharedStorageBackend } from './sharedStorage.js'
 export type LocalProfile = {
   name: string
   color: string
-  /** mistlib CID of the user's published VRM avatar (shared OPFS store). */
+  /** Catalog key for the equipped avatar on this device. */
   avatarCid?: string
 }
 

@@ -1,6 +1,6 @@
 // Local catalogs of user content (avatars, worlds, object models) for
 // tc-vrsns2. Each catalog is a small localStorage index of { cid, name, ... }
-// entries; the actual bytes are stored once in the shared mistlib content store
+// entries; shareable bytes are stored once in the shared mistlib content store
 // (by CID via publishVrmBytes), so an item can be equipped / applied / placed —
 // and shared with peers, who fetch the same CID — without ever re-uploading.
 // Thumbnails follow the same rule: only a thumbCid pointer is kept in the
@@ -25,8 +25,10 @@
 // Everything here is defensive: a corrupt or adversarial localStorage value
 // resolves to an empty list rather than throwing.
 import type { CatalogItem, PlacedKind, WorldFormat } from '../shared/types'
+import { defaultShareDeps } from '../avatar/defaultDeps.js'
+import { inspectAvatarUsage, isPrivateAvatarId, privateAvatarId } from '../avatar/share.js'
 import { syncTcSpace, type SpaceCatalogEntry } from '../interop/tcSpace.js'
-import { forgetForeignModel, getForeignModel, putForeignModel } from './modelVault.js'
+import { forgetForeignModel, getForeignModel, putForeignModel, putPrivateAvatar } from './modelVault.js'
 import { publishVrmBytes, vrmBytesFromCid } from './vrmSource.js'
 
 export type CatalogKind = 'avatar' | 'world' | 'object'
@@ -198,7 +200,7 @@ export function publishSpaceSnapshot(): void {
   const entries: SpaceCatalogEntry[] = []
   for (const kind of CATALOG_KINDS) {
     for (const item of read(kind)) {
-      if (item.origin === 'foreign') continue
+      if (item.origin === 'foreign' || isPrivateAvatarId(item.cid)) continue
       entries.push({ cid: item.cid, name: item.name, category: kind, format: item.format, asset: item.asset, mime: item.mime })
     }
   }
@@ -348,8 +350,8 @@ export async function hydrateCatalogThumbs(kind: CatalogKind, items: CatalogItem
 }
 
 /**
- * Publishes bytes to the shared content store and records them in the given
- * catalog (de-duped by CID, most-recent first). Returns the saved item.
+ * Records an upload in the catalog (de-duped by key, most-recent first).
+ * Avatars without confirmed redistribution permission stay in the local vault.
  * A thumbnail, if supplied, is published to the content store too (never
  * inlined into the catalog's localStorage entry) and referenced by thumbCid;
  * the returned item still carries the original data-URL thumb for immediate
@@ -361,7 +363,7 @@ export async function addToCatalog(
   bytes: LocalUploadBytes,
   extra?: { format?: WorldFormat; asset?: PlacedKind; mime?: string; thumb?: string },
 ): Promise<CatalogItem> {
-  const cid = await publishVrmBytes(name, bytes)
+  const cid = kind === 'avatar' ? await storeAvatarUpload(name, bytes) : await publishVrmBytes(name, bytes)
   const trimmedName = name.trim().slice(0, NAME_MAX_LEN)
   const item: StoredItem = { cid, name: trimmedName, size: bytes.length, addedAt: Date.now() }
   if (extra?.format) item.format = extra.format
@@ -380,6 +382,15 @@ export async function addToCatalog(
   write(kind, [item, ...rest])
   publishSpaceSnapshot()
   return displayThumb ? { ...item, thumb: displayThumb } : item
+}
+
+async function storeAvatarUpload(name: string, bytes: Uint8Array): Promise<string> {
+  const checksum = await defaultShareDeps.sha256(bytes)
+  const usage = await inspectAvatarUsage(bytes, defaultShareDeps, checksum)
+  if (usage.distribution === 'distributable') return publishVrmBytes(name, bytes)
+  const cid = privateAvatarId(checksum)
+  if (!await putPrivateAvatar(cid, bytes)) throw new Error('Could not save the avatar locally')
+  return cid
 }
 
 /**
@@ -412,7 +423,11 @@ export async function addForeignToCatalog(
   source?: CatalogItem['source'],
   extra?: { asset?: PlacedKind; mime?: string; thumb?: string },
 ): Promise<CatalogItem> {
-  await putForeignModel(cid, bytes)
+  if (isPrivateAvatarId(cid)) {
+    if (!await putPrivateAvatar(cid, bytes)) throw new Error('Could not save the avatar locally')
+  } else {
+    await putForeignModel(cid, bytes)
+  }
   const trimmedName = name.trim().slice(0, NAME_MAX_LEN)
   // addedAt is when THIS DEVICE filed the item, not when the foreign author
   // created it — there is no such timestamp to recover, and conflating the
@@ -531,6 +546,7 @@ export function removeFromCatalog(kind: CatalogKind, cid: string): CatalogItem[]
 export async function catalogBytes(cid: string): Promise<Uint8Array> {
   const stored = await getForeignModel(cid)
   if (stored) return stored
+  if (isPrivateAvatarId(cid)) throw new Error('Local avatar is unavailable')
   return vrmBytesFromCid(cid)
 }
 

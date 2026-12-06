@@ -98,10 +98,16 @@ describe('encode/decode round trip', () => {
   })
 
   it('round-trips a profile with and without avatarCid', () => {
-    const full: PlayerProfile = { name: 'Ada', color: '#12abEF', avatarCid: 'bafy123' }
+    const full: PlayerProfile = {
+      name: 'Ada',
+      color: '#12abEF',
+      avatarCid: 'bafy123',
+      avatarShare: { cid: 'bafy123', distribution: 'distributable' },
+    }
+    // The local-only avatarShare decision is consumed by the gate, never sent.
     expect(decode(encode({ kind: MSG_PROFILE, profile: full }))).toEqual({
       kind: MSG_PROFILE,
-      profile: full,
+      profile: { name: 'Ada', color: '#12abEF', avatarCid: 'bafy123' },
     })
     const bare: PlayerProfile = { name: 'Bob', color: '#000000' }
     expect(decode(encode({ kind: MSG_PROFILE, profile: bare }))).toEqual({
@@ -1764,8 +1770,57 @@ describe('sanitizeProfile', () => {
   })
 
   it('keeps valid values untouched', () => {
-    const ok: PlayerProfile = { name: 'Ada', color: '#a1B2c3', avatarCid: 'bafyok' }
-    expect(sanitizeProfile(ok)).toEqual(ok)
+    const ok: PlayerProfile = {
+      name: 'Ada',
+      color: '#a1B2c3',
+      avatarCid: 'bafyok',
+      avatarShare: { cid: 'bafyok', distribution: 'distributable' },
+    }
+    expect(sanitizeProfile(ok)).toEqual({ name: 'Ada', color: '#a1B2c3', avatarCid: 'bafyok' })
+  })
+
+  describe('avatar sharing gate', () => {
+    const base = { name: 'Ada', color: '#a1b2c3' }
+
+    it('does not advertise an avatar whose terms were never checked', () => {
+      expect(sanitizeProfile({ ...base, avatarCid: 'bafymodel' }).avatarCid).toBeUndefined()
+    })
+
+    it('does not advertise a model that is personal-use only, or one with unknown terms', () => {
+      for (const distribution of ['personalOnly', 'unknown'] as const) {
+        const out = sanitizeProfile({ ...base, avatarCid: 'bafymodel', avatarShare: { cid: 'bafymodel', distribution } })
+        expect(out.avatarCid).toBeUndefined()
+        expect(JSON.stringify(out)).not.toContain('bafymodel')
+      }
+    })
+
+    it('sends the licensed stand-in instead of a model that cannot be shared', () => {
+      const out = sanitizeProfile({
+        ...base,
+        avatarCid: 'bafymodel',
+        avatarShare: { cid: 'bafymodel', distribution: 'personalOnly', fallbackCid: 'bafyfallback' },
+      })
+      expect(out.avatarCid).toBe('bafyfallback')
+      expect(JSON.stringify(out)).not.toContain('bafymodel')
+    })
+
+    it('ignores a decision that was made for a different avatar', () => {
+      const out = sanitizeProfile({
+        ...base,
+        avatarCid: 'bafynew',
+        avatarShare: { cid: 'bafyold', distribution: 'distributable' },
+      })
+      expect(out.avatarCid).toBeUndefined()
+    })
+
+    it('never puts a non-shareable model on the wire through encode()', () => {
+      const frame = encode({
+        kind: MSG_PROFILE,
+        profile: { ...base, avatarCid: 'bafymodel', avatarShare: { cid: 'bafymodel', distribution: 'unknown' } },
+      })
+      expect(new TextDecoder().decode(frame)).not.toContain('bafymodel')
+      expect(new TextDecoder().decode(frame)).not.toContain('avatarShare')
+    })
   })
 })
 

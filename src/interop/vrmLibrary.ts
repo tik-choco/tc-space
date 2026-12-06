@@ -10,9 +10,10 @@
 // with no version creates it at version 1) — we abort that version-change
 // transaction immediately so we don't leave behind an empty, version-1
 // database that could conflict with tc-vrm-viewer's own later versioned
-// open. Every failure resolves to null; this module never throws.
+// open. This module never throws.
 
 import { vrmBytesFromDataUrl } from '../storage/vrmSource.js'
+import { combine, safeHttpUrl, type LibraryTerms, type Tri } from '../avatar/usage.js'
 
 const DB_NAME = 'tc-vrm-viewer'
 const STORE_NAME = 'models'
@@ -44,25 +45,28 @@ function isFileRecordSubset(value: unknown): value is FileRecordSubset {
   return typeof r.checksum === 'string' && (r.dataUrl === undefined || typeof r.dataUrl === 'string')
 }
 
-/** Opens the existing tc-vrm-viewer DB. Never creates or upgrades it — see file header. */
-function openExistingDb(): Promise<IDBDatabase | null> {
+/** Null means the library is absent. Undefined means the lookup failed. */
+function openExistingDb(): Promise<IDBDatabase | null | undefined> {
   return new Promise((resolve) => {
     let request: IDBOpenDBRequest
     try {
       request = indexedDB.open(DB_NAME)
     } catch (error) {
       console.warn('vrmLibrary: failed to open indexedDB', error)
-      resolve(null)
+      resolve(undefined)
       return
     }
+    let absent = false
+    let blocked = false
     request.onupgradeneeded = () => {
       // No existing DB (or a lower version than we'd create) — abort rather
       // than let this app create/version tc-vrm-viewer's database.
+      absent = true
       request.transaction?.abort()
     }
     request.onsuccess = () => {
       const db = request.result
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
+      if (blocked || !db.objectStoreNames.contains(STORE_NAME)) {
         db.close()
         resolve(null)
         return
@@ -72,20 +76,76 @@ function openExistingDb(): Promise<IDBDatabase | null> {
     request.onerror = () => {
       // Also reached when onupgradeneeded's abort() propagates as an
       // AbortError on the open request — the DB simply doesn't exist yet.
-      resolve(null)
+      resolve(absent ? null : undefined)
     }
-    request.onblocked = () => resolve(null)
+    request.onblocked = () => {
+      blocked = true
+      resolve(undefined)
+    }
   })
 }
 
-function findByChecksum(db: IDBDatabase, checksum: string): Promise<FileRecordSubset | null> {
+/**
+ * Reads the OPTIONAL usage fields tc-vrm-viewer may have added to a model
+ * record (source, individual terms, credit, stand-in avatar). Every field is
+ * optional and a record written before they existed simply yields an empty
+ * result — this never rejects an old record. The record lives in a
+ * foreign-writable DB, so every value is type- and length-checked.
+ */
+export function readLibraryTerms(record: unknown): LibraryTerms {
+  const out: LibraryTerms = {}
+  if (typeof record !== 'object' || record === null) return out
+  const r = record as Record<string, unknown>
+  const text = (value: unknown, max: number): string | undefined =>
+    typeof value === 'string' && value.trim().length > 0 ? value.trim().slice(0, max) : undefined
+
+  const source = r.source
+  if (typeof source === 'object' && source !== null) {
+    const s = source as Record<string, unknown>
+    const { kind } = s
+    if (kind === 'purchased' || kind === 'distributed' || kind === 'own' || kind === 'unknown') out.sourceKind = kind
+    out.source = text(s.shopName, 200)
+    out.sourceUrl = safeHttpUrl(s.productUrl)
+  }
+
+  const terms = r.terms
+  if (typeof terms === 'object' && terms !== null) {
+    const t = terms as Record<string, unknown>
+    const overrides = typeof t.overrides === 'object' && t.overrides !== null ? t.overrides as Record<string, unknown> : {}
+    out.termsText = text(t.note, 2000)
+    out.termsUrl = safeHttpUrl(t.url)
+    out.selfUse = readOverride(overrides.selfUse, t.selfUse)
+    out.redistribution = readOverride(overrides.distribute, t.redistribution)
+    out.commercial = readOverride(overrides.commercial, t.commercial)
+    out.modification = readOverride(overrides.modify, t.modification)
+  }
+  out.credit = text(r.credit, 500)
+  if (typeof r.fallbackModelChecksum === 'string' && CHECKSUM_RE.test(r.fallbackModelChecksum)) {
+    out.fallbackModelChecksum = r.fallbackModelChecksum
+  }
+  for (const key of Object.keys(out) as (keyof LibraryTerms)[]) {
+    if (out[key] === undefined) delete out[key]
+  }
+  return out
+}
+
+const CHECKSUM_RE = /^[0-9a-f]{64}$/
+
+/** Read the v1 terms and recognize the early viewer's flat terms fields. */
+function readOverride(value: unknown, draft: unknown): Tri | undefined {
+  const canonical = value === 'allowed' ? 'allow' : value === 'denied' ? 'deny' : 'unknown'
+  const verdict = combine(canonical, draft === 'allow' || draft === 'deny' ? draft : undefined)
+  return verdict === 'unknown' ? undefined : verdict
+}
+
+function findByChecksum(db: IDBDatabase, checksum: string, requireData = true): Promise<FileRecordSubset | null | undefined> {
   return new Promise((resolve) => {
     let tx: IDBTransaction
     try {
       tx = db.transaction(STORE_NAME, 'readonly')
     } catch (error) {
       console.warn('vrmLibrary: failed to open models transaction', error)
-      resolve(null)
+      resolve(undefined)
       return
     }
     const request = tx.objectStore(STORE_NAME).openCursor()
@@ -96,7 +156,7 @@ function findByChecksum(db: IDBDatabase, checksum: string): Promise<FileRecordSu
         return
       }
       const record = cursor.value as unknown
-      if (isFileRecordSubset(record) && record.checksum === checksum && record.dataUrl) {
+      if (isFileRecordSubset(record) && record.checksum === checksum && (record.dataUrl || !requireData)) {
         resolve(record)
         return
       }
@@ -104,7 +164,7 @@ function findByChecksum(db: IDBDatabase, checksum: string): Promise<FileRecordSu
     }
     request.onerror = () => {
       console.warn('vrmLibrary: cursor iteration failed', request.error)
-      resolve(null)
+      resolve(undefined)
     }
   })
 }
@@ -118,7 +178,7 @@ function findByChecksum(db: IDBDatabase, checksum: string): Promise<FileRecordSu
 export async function vrmBytesByChecksum(checksum: string): Promise<Uint8Array | null> {
   if (!checksum) return null
   if (typeof indexedDB === 'undefined') return null
-  let db: IDBDatabase | null = null
+  let db: IDBDatabase | null | undefined
   try {
     db = await openExistingDb()
     if (!db) return null
@@ -152,6 +212,30 @@ export async function vrmBytesByChecksum(checksum: string): Promise<Uint8Array |
   } catch (error) {
     console.warn('vrmLibrary: lookup failed', checksum, error)
     return null
+  } finally {
+    db?.close()
+  }
+}
+
+/**
+ * Individual usage terms the shared library holds for a model checksum, or
+ * null when the library is absent / has no such model. A record without any
+ * of the optional fields yields `{}` (found, nothing stated). Undefined means
+ * the read failed and terms could not be checked. Never creates or upgrades
+ * the database and never throws.
+ */
+export async function libraryTermsByChecksum(checksum: string): Promise<LibraryTerms | null | undefined> {
+  if (!checksum) return null
+  if (typeof indexedDB === 'undefined') return null
+  let db: IDBDatabase | null | undefined
+  try {
+    db = await openExistingDb()
+    if (!db) return db
+    const record = await findByChecksum(db, checksum, false)
+    return record ? readLibraryTerms(record) : record
+  } catch (error) {
+    console.warn('vrmLibrary: terms lookup failed', checksum, error)
+    return undefined
   } finally {
     db?.close()
   }

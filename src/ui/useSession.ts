@@ -94,6 +94,8 @@ import {
   type CharacterIndexEntry,
 } from '../interop/townCharacters'
 import { MAX_VRM_BYTES, sha256Hex, vrmBytesByChecksum } from '../interop/vrmLibrary'
+import { inspectAvatar, inspectAvatarUsage, isPrivateAvatarId, privateAvatarId, resolveAvatarShare } from '../avatar/share'
+import { defaultShareDeps } from '../avatar/defaultDeps'
 import { SPACE_SOURCE_NAME, startCatalogInbox } from '../interop/spaceInbox'
 import { syncLocationToUrl, withoutRoomParam, withRoomParam } from './roomUrl'
 import { NpcRuntime, type NpcPlacement, type NpcSpeaker } from '../npc/NpcRuntime'
@@ -121,8 +123,7 @@ export type SkyboxUploadError = 'tooLarge' | 'invalid'
  * replacement for it.
  */
 export type JoinErrorCode = 'renderer' | 'timeout' | 'invalidRoom'
-/** Why the local player's own avatar failed to show (see equipAvatarBytes). Currently the only case: the VRM bytes did not parse. */
-export type AvatarLoadError = 'invalid'
+export type AvatarLoadError = 'invalid' | 'usageBlocked'
 export type { EditTool }
 export type { WorldEditPolicy }
 
@@ -505,23 +506,15 @@ async function resolveBytes(cid: string): Promise<Uint8Array | null> {
  * not produce, so "tc-town published it" is not on its own a reason to load it
  * into a VRM parser. Null when neither carrier resolves to anything usable.
  *
- * The `publishVrmBytes` call on the local-IndexedDB branch stays — it is what
- * makes this character's model resolvable to any peer at all, and R6 does not
- * touch it. That publish is a SHARE the user is deliberately making by
- * equipping or placing this character in a room peers can see. It is not the
- * same act as filing the character in this device's own avatar catalog as if
- * it were something the user uploaded — that second act is laundering, and is
- * what moved to addForeignToCatalog in equipTownCharacter below.
+ * Local library bytes get a private catalog key. Callers can publish the
+ * bytes after checking their usage terms.
  */
 async function resolveTownCharacterVrm(
   entry: CharacterIndexEntry,
 ): Promise<{ cid: string; bytes: Uint8Array } | null> {
   if (!entry.vrmChecksum) return null
   const local = await vrmBytesByChecksum(entry.vrmChecksum)
-  if (local) {
-    const cid = await publishVrmBytes(entry.name || entry.vrmFileName || 'Character', local)
-    return { cid, bytes: local }
-  }
+  if (local) return { cid: privateAvatarId(entry.vrmChecksum), bytes: local }
   if (!entry.vrmCid) return null
   const fetched = await vrmBytesFromCid(entry.vrmCid)
   // Capped the way avatar equip has always bounded an externally-cited asset:
@@ -847,7 +840,65 @@ export function useSession(): SessionApi {
    * repeats (see onPeerProfile), and re-fetching an unchanged avatar means
    * re-downloading tens of megabytes and re-parsing it for nothing.
    */
-  const remoteAvatarCids = useRef(new Map<string, string>())
+  const remoteAvatarCids = useRef(new Map<string, { cid: string }>())
+  const avatarShareSeq = useRef(0)
+
+  const persistProfile = useCallback((next: PlayerProfile) => {
+    profileRef.current = next
+    setProfileState(next)
+    saveLocalProfile(next)
+    worldRef.current?.setLocalProfile(next)
+    sessionRef.current?.updateProfile(next)
+  }, [])
+
+  const equipAvatarBytes = useCallback(
+    async (bytes: Uint8Array | null, cid: string | null, restore = false, seq = ++avatarShareSeq.current) => {
+      const world = worldRef.current
+      if (!world) return
+      const isCurrent = () => worldRef.current === world && seq === avatarShareSeq.current
+      const report = bytes ? await inspectAvatar(bytes, defaultShareDeps) : null
+      if (!isCurrent()) return
+      if (report && report.usage.selfUse !== 'allow') {
+        setAvatarError('usageBlocked')
+        if (restore) {
+          void world.setLocalAvatar(null)
+          setCurrentAvatarCid(null)
+          const { name, color } = profileRef.current
+          persistProfile({ name, color })
+        }
+        return
+      }
+      const avatarShare = cid && bytes && report
+        ? await resolveAvatarShare(cid, bytes, report, defaultShareDeps.publish)
+        : undefined
+      if (!isCurrent()) return
+      const result = await world.setLocalAvatar(bytes)
+      if (!isCurrent() || result === 'superseded') return
+      const { name, color } = profileRef.current
+      if (result === 'invalid') {
+        setAvatarError('invalid')
+        setCurrentAvatarCid(null)
+        persistProfile({ name, color })
+        return
+      }
+      setAvatarError(null)
+      setCurrentAvatarCid(cid)
+      persistProfile(cid ? { name, color, avatarCid: cid, avatarShare } : { name, color })
+    },
+    [persistProfile],
+  )
+
+  const restoreAvatar = useCallback(async (cid: string) => {
+    const seq = ++avatarShareSeq.current
+    try {
+      const bytes = await catalogBytes(cid)
+      if (seq === avatarShareSeq.current && profileRef.current.avatarCid === cid) {
+        await equipAvatarBytes(bytes, cid, true, seq)
+      }
+    } catch (error) {
+      console.debug('local avatar restore failed', cid, error)
+    }
+  }, [equipAvatarBytes])
   /** Current selection, so the delete action doesn't need it as a dependency. */
   const selectedObjectRef = useRef<PlacedObject | null>(null)
   selectedObjectRef.current = selectedObject
@@ -1382,15 +1433,13 @@ export function useSession(): SessionApi {
         vrsnsDebug.audioRangeFocus = () => world.getAudioRangeFocus()
       }
       // Restore a previously equipped avatar so the local player isn't a primitive.
-      if (profileRef.current.avatarCid) {
-        void loadLocalAvatar(world, profileRef.current.avatarCid)
-      }
+      if (profileRef.current.avatarCid) void restoreAvatar(profileRef.current.avatarCid)
     } catch (e) {
       console.error('World construction failed — this device cannot render 3D content', e)
       setErrorCode('renderer')
       setPhase('error')
     }
-  }, [])
+  }, [restoreAvatar])
 
   const wireSession = useCallback(
     (session: RoomSession, audio: RemoteAudioSink, world: World) => {
@@ -1430,25 +1479,20 @@ export function useSession(): SessionApi {
       }
       session.onPeerProfile = (id, p) => {
         world.upsertRemotePlayer(id, p)
-        if (!p.avatarCid) return
-        // A profile is NOT a one-shot: greetPeer re-sends ours every couple of
-        // seconds until a peer answers, syncPresence keeps re-greeting anyone
-        // whose profile hasn't arrived, and a peer republishes on any profile
-        // change. Without this guard each of those re-ran the whole avatar
-        // pipeline for bytes we already have — a full VRM (tens of MB) pulled
-        // over the data channel again, then parsed on the main thread again,
-        // only for setRemoteAvatar's token check to throw the result away as
-        // stale. That is both halves of "heavy": the transfer saturates the
-        // channel (bufferedAmount congestion) and the parse stalls the frame.
-        if (remoteAvatarCids.current.get(id) === p.avatarCid) return
-        remoteAvatarCids.current.set(id, p.avatarCid)
-        void loadRemoteAvatar(world, id, p.avatarCid).then((ok) => {
-          // Failed load forgets the cid, so the next profile retries instead
-          // of leaving the peer permanently avatarless.
-          if (!ok && remoteAvatarCids.current.get(id) === p.avatarCid) {
-            remoteAvatarCids.current.delete(id)
-          }
-          if (ok) captureRemoteAvatarThumb(p.avatarCid!)
+        const previous = remoteAvatarCids.current.get(id)
+        if (previous?.cid === p.avatarCid) return
+        if (previous) world.clearRemoteAvatar(id)
+        if (!p.avatarCid) {
+          remoteAvatarCids.current.delete(id)
+          return
+        }
+        const request = { cid: p.avatarCid }
+        remoteAvatarCids.current.set(id, request)
+        const isCurrent = () => remoteAvatarCids.current.get(id) === request
+        void loadRemoteAvatar(world, id, request.cid, isCurrent).then((ok) => {
+          if (!isCurrent()) return
+          if (ok) captureRemoteAvatarThumb(request.cid)
+          else remoteAvatarCids.current.delete(id)
         })
       }
       session.onRemoteState = (id, s) => {
@@ -1658,12 +1702,16 @@ export function useSession(): SessionApi {
       peerPolicySeenRef.current = false
       setRoomVisibilityState(resolvedVisibility)
       saveRoomVisibility(nextRoomId, resolvedVisibility)
-      profileRef.current = nextProfile
-      setProfileState(nextProfile)
-      setCurrentAvatarCid(nextProfile.avatarCid ?? null)
-      world.setLocalProfile(nextProfile)
+      // Recalculate usage for every join before advertising a model.
+      const joiningProfile = { ...nextProfile }
+      delete joiningProfile.avatarShare
+      const avatarSeq = ++avatarShareSeq.current
+      profileRef.current = joiningProfile
+      setProfileState(joiningProfile)
+      setCurrentAvatarCid(joiningProfile.avatarCid ?? null)
+      world.setLocalProfile(joiningProfile)
       try {
-        const session = await RoomSession.join(nextRoomId, nextProfile)
+        const session = await RoomSession.join(nextRoomId, joiningProfile)
         if (mySeq !== joinSeqRef.current) {
           // A newer join has been claimed while this one was connecting —
           // most commonly cancelResumeJoin() letting the user start a fresh
@@ -1690,7 +1738,10 @@ export function useSession(): SessionApi {
           vrsnsDebug.stats = () => session.nodeStats()
           vrsnsDebug.peerScopes = () => session.neighborScopes()
         }
-        if (nextProfile.avatarCid) void loadLocalAvatar(world, nextProfile.avatarCid)
+        if (profileRef.current !== joiningProfile) session.updateProfile(profileRef.current)
+        if (joiningProfile.avatarCid && avatarSeq === avatarShareSeq.current) {
+          void restoreAvatar(joiningProfile.avatarCid)
+        }
         // Bring back whatever this room looked like when we last left it.
         // Fire-and-forget: the room is fully usable while it runs, and the
         // room-wide half of it deliberately waits for the peers' replay.
@@ -1706,7 +1757,7 @@ export function useSession(): SessionApi {
     },
     // restoreSavedWorld is declared below and only called here, inside an async
     // body — see the note on wireSession's deps.
-    [wireSession],
+    [restoreAvatar, wireSession],
   )
 
   const leave = useCallback(() => {
@@ -1851,14 +1902,6 @@ export function useSession(): SessionApi {
 
   // --- profile ---------------------------------------------------------------
 
-  const persistProfile = useCallback((next: PlayerProfile) => {
-    profileRef.current = next
-    setProfileState(next)
-    saveLocalProfile(next)
-    worldRef.current?.setLocalProfile(next)
-    sessionRef.current?.updateProfile(next)
-  }, [])
-
   const updateProfile = useCallback(
     (patch: { name?: string; color?: string }) => {
       const next: PlayerProfile = { ...profileRef.current }
@@ -1870,40 +1913,6 @@ export function useSession(): SessionApi {
   )
 
   // --- avatars ---------------------------------------------------------------
-
-  const equipAvatarBytes = useCallback(
-    async (bytes: Uint8Array | null, cid: string | null) => {
-      const world = worldRef.current
-      if (!world) return
-      const result = await world.setLocalAvatar(bytes)
-      if (result === 'superseded') {
-        // A newer equip (or a dispose) took over while these bytes were
-        // parsing. It owns both the profile and any error surface, so this
-        // call reports nothing at all — flagging it would accuse a perfectly
-        // good VRM of being broken just because the user picked again before
-        // it finished.
-        return
-      }
-      if (result === 'invalid') {
-        // The VRM failed to parse; World has already put the primitive
-        // fallback in place on its own. Surface it, and deliberately do NOT
-        // persist `cid` — remembering a broken avatar as "equipped" would
-        // mean loadLocalAvatar tries (and fails) to load the exact same
-        // bytes again on every future launch, silently leaving the player as
-        // a primitive forever with no way to tell why. currentAvatarCid stays
-        // whatever was actually last shown, for the same reason.
-        setAvatarError('invalid')
-        return
-      }
-      setAvatarError(null)
-      setCurrentAvatarCid(cid)
-      const next: PlayerProfile = { ...profileRef.current }
-      if (cid) next.avatarCid = cid
-      else delete next.avatarCid
-      persistProfile(next)
-    },
-    [persistProfile],
-  )
 
   const uploadAvatar = useCallback(
     async (file: File) => {
@@ -1984,22 +1993,8 @@ export function useSession(): SessionApi {
   )
 
   /**
-   * Equips a tc-town character as the local avatar. The panels gate this
-   * action on `entry.vrmChecksum` being present (AvatarPanel/CharactersPanel's
-   * isEquippable), so resolveTownCharacterVrm is only ever reached here for
-   * an entry that carries one; every path through it is checksum-verified —
-   * see that function's doc comment. Files it via addForeignToCatalog, not
-   * the normal upload path: this device did not author this model, so it
-   * must not become a plaintext catalog entry — re-shareable and
-   * indistinguishable from an upload — in the user's own avatar catalog
-   * (R6's ownership rule); that used to be exactly what addToCatalog here
-   * did. The bytes themselves may already be plaintext elsewhere (mistlib's
-   * OPFS cache, if resolveTownCharacterVrm fetched them by cid) — this only
-   * keeps the catalog from laundering them as this device's own. resolved.cid (the
-   * original publisher's cid, from resolveTownCharacterVrm) is what the item
-   * gets filed under and what equipAvatarBytes below hands to peers, so the
-   * avatar still equips and still syncs unchanged; only where the bytes come
-   * to rest locally changes.
+   * Files the checksum-verified character in the local catalog with its
+   * provenance. The equip path checks its usage terms before sharing it.
    */
   const equipTownCharacter = useCallback(
     async (entry: CharacterIndexEntry) => {
@@ -2688,8 +2683,13 @@ export function useSession(): SessionApi {
       try {
         const resolved = await resolveTownCharacterVrm(entry)
         if (!resolved) throw new Error('tc-town character has no placeable VRM avatar')
+        const usage = await inspectAvatarUsage(resolved.bytes, defaultShareDeps, entry.vrmChecksum)
+        if (usage.distribution !== 'distributable' || usage.conditions.credit === 'required') return
+        const cid = isPrivateAvatarId(resolved.cid)
+          ? await publishVrmBytes(entry.name || entry.vrmFileName || 'Character', resolved.bytes)
+          : resolved.cid
         const state = await world.placeObject(resolved.bytes, {
-          cid: resolved.cid,
+          cid,
           name: entry.name,
           kind: 'npc',
           placedBy: profileRef.current.name,
@@ -3578,17 +3578,8 @@ export function useSession(): SessionApi {
   }
 }
 
-async function loadLocalAvatar(world: World, cid: string): Promise<void> {
-  try {
-    const bytes = await catalogBytes(cid)
-    await world.setLocalAvatar(bytes)
-  } catch (e) {
-    console.debug('local avatar restore failed', cid, e)
-  }
-}
-
 /** Returns false when the avatar could not be loaded, so the caller can allow a retry. */
-async function loadRemoteAvatar(world: World, id: string, cid: string): Promise<boolean> {
+async function loadRemoteAvatar(world: World, id: string, cid: string, isCurrent: () => boolean): Promise<boolean> {
   try {
     // Deliberately no vault write here — NOT because a peer's avatar stays
     // memory-only (it doesn't: catalogBytes -> vrmBytesFromCid -> storage_get
@@ -3600,7 +3591,8 @@ async function loadRemoteAvatar(world: World, id: string, cid: string): Promise<
     // would only be a second resting place on top of one we cannot remove —
     // not a replacement for it.
     const bytes = await catalogBytes(cid)
-    await world.setRemoteAvatar(id, bytes)
+    if (!isCurrent()) return false
+    await world.setRemoteAvatar(id, cid, bytes)
     return true
   } catch (e) {
     console.debug('remote avatar load failed', id, e)

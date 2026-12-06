@@ -5,7 +5,7 @@
 // an added dependency) — a minimal fake indexedDB is defined locally below,
 // covering only the request/cursor shapes vrmLibrary.ts actually uses.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAX_VRM_BYTES, sha256Hex, vrmBytesByChecksum } from './vrmLibrary'
+import { MAX_VRM_BYTES, libraryTermsByChecksum, readLibraryTerms, sha256Hex, vrmBytesByChecksum } from './vrmLibrary'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -17,7 +17,7 @@ function dataUrlFor(bytes: Uint8Array): string {
   return `data:model/gltf-binary;base64,${btoa(binary)}`
 }
 
-type FakeRecord = { checksum: string; dataUrl?: string }
+type FakeRecord = { checksum: string; dataUrl?: string; [extra: string]: unknown }
 
 /** Cursor-request stand-in: fires onsuccess with the next record on each
  * continue(), then a final onsuccess with result === null (cursor exhausted). */
@@ -46,7 +46,7 @@ function fakeCursorRequest(records: FakeRecord[]) {
  * tc-vrm-viewer has never run — onupgradeneeded fires, and (matching
  * vrmLibrary.ts's abort()) the request resolves via onerror rather than
  * onsuccess, exactly like a real aborted version-change transaction. */
-function makeFakeIndexedDB(opts: { exists: boolean; hasStore?: boolean; records?: FakeRecord[] }) {
+function makeFakeIndexedDB(opts: { exists: boolean; hasStore?: boolean; records?: FakeRecord[]; abort?: () => void }) {
   return {
     open(_name: string) {
       const request: {
@@ -59,7 +59,7 @@ function makeFakeIndexedDB(opts: { exists: boolean; hasStore?: boolean; records?
       } = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null, transaction: null }
       queueMicrotask(() => {
         if (!opts.exists) {
-          request.transaction = { abort: () => {} }
+          request.transaction = { abort: opts.abort ?? (() => {}) }
           request.onupgradeneeded?.()
           request.onerror?.()
           return
@@ -121,8 +121,10 @@ describe('vrmBytesByChecksum', () => {
   })
 
   it('returns null (without creating the DB) when tc-vrm-viewer has never run on this origin', async () => {
-    vi.stubGlobal('indexedDB', makeFakeIndexedDB({ exists: false }))
+    const abort = vi.fn()
+    vi.stubGlobal('indexedDB', makeFakeIndexedDB({ exists: false, abort }))
     expect(await vrmBytesByChecksum('a'.repeat(64))).toBeNull()
+    expect(abort).toHaveBeenCalledOnce()
   })
 
   it('returns null when the DB exists but has no models store', async () => {
@@ -165,5 +167,37 @@ describe('vrmBytesByChecksum', () => {
       makeFakeIndexedDB({ exists: true, records: [{ checksum, dataUrl: oversizedDataUrl }] }),
     )
     expect(await vrmBytesByChecksum(checksum)).toBeNull()
+  })
+})
+
+describe('libraryTermsByChecksum', () => {
+  it('reads v1 source, overrides, credit, and the fallback without decoding model bytes', async () => {
+    const checksum = 'a'.repeat(64)
+    const fallbackModelChecksum = 'b'.repeat(64)
+    const db = makeFakeIndexedDB({ exists: true, records: [{
+      checksum,
+      source: { kind: 'purchased', shopName: 'Shop', productUrl: 'https://example.com/model' },
+      terms: { url: 'https://example.com/terms', note: 'Personal use', overrides: { selfUse: 'allowed', distribute: 'denied', commercial: 'denied', modify: 'allowed' } },
+      credit: 'Author',
+      fallbackModelChecksum,
+    }] })
+    const open = vi.spyOn(db, 'open')
+    vi.stubGlobal('indexedDB', db)
+    expect(await libraryTermsByChecksum(checksum)).toEqual({
+      sourceKind: 'purchased', source: 'Shop', sourceUrl: 'https://example.com/model',
+      termsUrl: 'https://example.com/terms', termsText: 'Personal use', selfUse: 'allow',
+      redistribution: 'deny', commercial: 'deny', modification: 'allow', credit: 'Author', fallbackModelChecksum,
+    })
+    expect(open).toHaveBeenCalledWith('tc-vrm-viewer')
+  })
+
+  it('reads old records and ignores invalid optional fields', async () => {
+    vi.stubGlobal('indexedDB', makeFakeIndexedDB({ exists: true, records: [{ checksum: 'old' }] }))
+    expect(await libraryTermsByChecksum('old')).toEqual({})
+    expect(readLibraryTerms({
+      source: { productUrl: 'javascript:alert(1)' },
+      terms: { url: 'file:///tmp/terms', overrides: { distribute: true } },
+      fallbackModelChecksum: 'invalid',
+    })).toEqual({})
   })
 })

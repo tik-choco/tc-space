@@ -5,6 +5,8 @@ import type { CatalogItem } from '../uiContract'
 import { catalogBytes } from '../../storage/catalog'
 import { disposeVrm, loadVrmFromBytes } from '../../world/vrmLoader'
 import { AvatarRig } from '../../world/AvatarRig'
+import { inspectAvatarUsage } from '../../avatar/share'
+import { defaultShareDeps } from '../../avatar/defaultDeps'
 
 type Props = { item: CatalogItem }
 
@@ -61,7 +63,10 @@ export function AvatarPreview3D({ item }: Props) {
 
     void (async () => {
       try {
-        const vrm = await loadVrmFromBytes(await catalogBytes(item.cid))
+        const bytes = await catalogBytes(item.cid)
+        const usage = await inspectAvatarUsage(bytes, defaultShareDeps)
+        if (cancelled || usage.selfUse !== 'allow') return
+        const vrm = await loadVrmFromBytes(bytes)
         if (cancelled) {
           disposeVrm(vrm)
           return

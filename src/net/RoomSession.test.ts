@@ -610,3 +610,92 @@ describe('leave', () => {
     expect(session.peerCount).toBe(0)
   })
 })
+
+// A model whose terms don't allow distribution must never reach another
+// participant. The room only ever advertises a CID (peers pull the model by
+// it), so "not sent" means the CID must not appear in ANY outbound frame —
+// hello, profile broadcast, state-request replay, or chat.
+describe('avatar distribution', () => {
+  const MODEL = 'bafy-private-model'
+  const FALLBACK = 'bafy-licensed-fallback'
+
+  /** Every frame we have put on the wire, as text. */
+  function wireText(): string {
+    return fakeNode.sent.map((s) => new TextDecoder().decode(s.bytes)).join('\n')
+  }
+
+  function exerciseRoom(): void {
+    fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'p1', null)
+    fakeNode.eventHandler!(EVENT_RAW, 'p1', encode({ kind: MSG_STATE_REQ }))
+    session.sendChat('hello')
+  }
+
+  function sentProfiles() {
+    return fakeNode.sent.filter(({ kind }) => kind === MSG_PROFILE).map(({ bytes }) => decode(bytes))
+  }
+
+  it('does not send a model that is personal-use only, and shows no avatar CID at all', async () => {
+    session.leave()
+    fakeNode.sent = []
+    const profile: PlayerProfile = {
+      ...PROFILE,
+      avatarCid: MODEL,
+      avatarShare: { cid: MODEL, distribution: 'personalOnly' },
+    }
+    session = await RoomSession.join('lobby', profile)
+    exerciseRoom()
+    session.updateProfile(profile)
+
+    expect(sentProfiles()).toEqual(Array(3).fill({ kind: MSG_PROFILE, profile: PROFILE }))
+    expect(wireText()).not.toContain(MODEL)
+    expect(session.sendChat('again')?.avatarCid).toBeUndefined()
+  })
+
+  it('does not send a model whose terms are unknown or not yet checked', async () => {
+    session.leave()
+    fakeNode.sent = []
+    session = await RoomSession.join('lobby', { ...PROFILE, avatarCid: MODEL })
+    exerciseRoom()
+    session.updateProfile({ ...PROFILE, avatarCid: MODEL, avatarShare: { cid: MODEL, distribution: 'unknown' } })
+    expect(wireText()).not.toContain(MODEL)
+  })
+
+  it('sends the licensed stand-in instead of the model', async () => {
+    session.leave()
+    fakeNode.sent = []
+    const profile: PlayerProfile = {
+      ...PROFILE,
+      avatarCid: MODEL,
+      avatarShare: { cid: MODEL, distribution: 'personalOnly', fallbackCid: FALLBACK, credit: 'Fallback artist' },
+    }
+    session = await RoomSession.join('lobby', profile)
+    exerciseRoom()
+    session.updateProfile(profile)
+    expect(sentProfiles()).toEqual(Array(3).fill({
+      kind: MSG_PROFILE,
+      profile: { ...PROFILE, avatarCid: FALLBACK, avatarCredit: 'Fallback artist' },
+    }))
+    expect(wireText()).not.toContain(MODEL)
+    expect(session.sendChat('x')?.avatarCid).toBe(FALLBACK)
+  })
+
+  it('sends a distributable model as before', async () => {
+    session.leave()
+    fakeNode.sent = []
+    session = await RoomSession.join('lobby', {
+      ...PROFILE,
+      avatarCid: MODEL,
+      avatarShare: { cid: MODEL, distribution: 'distributable' },
+    })
+    exerciseRoom()
+    expect(wireText()).toContain(MODEL)
+  })
+
+  it('stops advertising a model once the user switches to one that cannot be shared', () => {
+    session.updateProfile({ ...PROFILE, avatarCid: 'bafy-ok', avatarShare: { cid: 'bafy-ok', distribution: 'distributable' } })
+    fakeNode.sent = []
+    session.updateProfile({ ...PROFILE, avatarCid: MODEL, avatarShare: { cid: MODEL, distribution: 'personalOnly' } })
+    const frame = fakeNode.sent.find((s) => s.kind === MSG_PROFILE)!
+    expect(decode(frame.bytes)).toEqual({ kind: MSG_PROFILE, profile: PROFILE })
+  })
+})

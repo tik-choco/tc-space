@@ -1,4 +1,4 @@
-// Encrypted-at-rest local cache for model bytes this device does not own —
+// Encrypted-at-rest storage for private avatar uploads and cached models —
 // a tc-town character resolved by checksum, a peer's avatar, anything that
 // arrived by cid rather than through a local file pick. See the R6 spec
 // ("Encrypted-at-rest storage for avatars this device does not own") for the
@@ -20,14 +20,14 @@
 //  - `keys`   { id, key: CryptoKey }        — one non-extractable AES-GCM
 //                                              key, reused for every record.
 //  - `models` { cid, iv, data, bytes, storedAt } — ciphertext keyed by cid,
-//                                              LRU-evicted by storedAt.
+//                                              cached models use LRU eviction.
 //
-// Never throws. Every entry point degrades to "the cache isn't there" —
-// getForeignModel resolves null, the writes no-op with console.debug —
-// because a vault failure must fall back to re-fetching from the network,
-// never break the session. Mirrors ../interop/vrmLibrary.ts's discipline.
+// Vault reads degrade to a cache miss. A private upload must be committed
+// before the catalog can record it, as it cannot be fetched from the network.
 // If crypto.subtle or indexedDB is unavailable, the whole module no-ops:
 // we fail CLOSED (lose the cache) rather than ever write plaintext instead.
+
+import { isPrivateAvatarId } from '../avatar/share'
 
 const DB_NAME = 'tc-vrsns2-vault'
 const DB_VERSION = 1
@@ -148,9 +148,9 @@ function writeModelRecord(db: IDBDatabase, record: ModelRecord): Promise<boolean
       resolve(false)
       return
     }
-    const request = tx.objectStore(STORE_MODELS).put(record)
-    request.onsuccess = () => resolve(true)
-    request.onerror = () => resolve(false)
+    tx.objectStore(STORE_MODELS).put(record)
+    tx.oncomplete = () => resolve(true)
+    tx.onabort = () => resolve(false)
   })
 }
 
@@ -220,7 +220,7 @@ function clearStore(db: IDBDatabase, storeName: string): Promise<void> {
  * itself). Mirrors vrmSource.ts's `remember()` budget idiom.
  */
 async function evictForBudget(db: IDBDatabase, incomingBytes: number, replacingCid: string): Promise<void> {
-  const all = await readAllModelMeta(db)
+  const all = (await readAllModelMeta(db)).filter((record) => !isPrivateAvatarId(record.cid))
   const existing = all.find((r) => r.cid === replacingCid)
   let total = all.reduce((sum, r) => sum + r.bytes, 0) - (existing?.bytes ?? 0)
   const rest = all.filter((r) => r.cid !== replacingCid).sort((a, b) => a.storedAt - b.storedAt)
@@ -284,35 +284,45 @@ function getVaultKey(db: IDBDatabase): Promise<CryptoKey | null> {
   return keyPromise
 }
 
-/** Encrypts and stores `bytes` under `cid`, replacing any existing record
- * for the same cid. Never throws — see file header. */
+/** A cached copy may be evicted when the cache reaches its budget. */
 export async function putForeignModel(cid: string, bytes: Uint8Array): Promise<void> {
+  await putModel(cid, bytes)
+}
+
+/** A private avatar is the only copy inside TC Space. Keep it until removal. */
+export async function putPrivateAvatar(cid: string, bytes: Uint8Array): Promise<boolean> {
+  return putModel(cid, bytes)
+}
+
+async function putModel(cid: string, bytes: Uint8Array): Promise<boolean> {
   try {
-    if (!hasIndexedDb() || !hasCrypto()) return
+    if (!hasIndexedDb() || !hasCrypto()) return false
     if (bytes.byteLength > MODEL_VAULT_MAX_BYTES) {
       // Same rule as vrmSource.ts's remember(): a single record bigger than
       // the whole budget would have to evict everything and still not fit.
       console.debug('modelVault: model exceeds the vault budget, not caching', cid, bytes.byteLength)
-      return
+      return false
     }
     const db = await openDb()
-    if (!db) return
+    if (!db) return false
     try {
       const key = await getVaultKey(db)
-      if (!key) return
+      if (!key) return false
       // Fresh IV per record, per the AES-GCM contract: reusing an IV under
       // one key breaks the cipher's confidentiality guarantee outright.
       const iv = crypto.getRandomValues(new Uint8Array(12))
       const plaintext = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
       const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
-      await evictForBudget(db, bytes.byteLength, cid)
+      if (!isPrivateAvatarId(cid)) await evictForBudget(db, bytes.byteLength, cid)
       const ok = await writeModelRecord(db, { cid, iv, data, bytes: bytes.byteLength, storedAt: Date.now() })
       if (!ok) console.debug('modelVault: failed to persist model record', cid)
+      return ok
     } finally {
       db.close()
     }
   } catch (error) {
     console.debug('modelVault: putForeignModel failed', cid, error)
+    return false
   }
 }
 
@@ -345,7 +355,7 @@ export async function getForeignModel(cid: string): Promise<Uint8Array | null> {
         await deleteModelRecord(db, cid)
         return null
       }
-      await writeModelRecord(db, { ...record, storedAt: Date.now() })
+      if (!isPrivateAvatarId(cid)) await writeModelRecord(db, { ...record, storedAt: Date.now() })
       return new Uint8Array(plaintext)
     } finally {
       db.close()

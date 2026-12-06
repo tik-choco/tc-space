@@ -85,9 +85,14 @@ function makeFakeIndexedDB() {
       return objectStore(n)
     },
     close: () => {},
-    transaction: (_names: string | string[], _mode?: string) => ({
-      objectStore: (n: string) => objectStore(n),
-    }),
+    transaction: (_names: string | string[], _mode?: string) => {
+      const tx = {
+        oncomplete: null as (() => void) | null,
+        objectStore: (n: string) => objectStore(n),
+      }
+      queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()))
+      return tx
+    },
   }
 
   return {

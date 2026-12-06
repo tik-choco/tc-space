@@ -7,6 +7,7 @@
 // path writes to (and, for tcSpace, WHAT it republishes), not about mistlib,
 // IndexedDB, or the real shared bus.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { vrm1 } from '../avatar/testVrm'
 import type { CatalogItem } from '../shared/types'
 import type { SpaceCatalogEntry } from '../interop/tcSpace.js'
 
@@ -26,6 +27,11 @@ vi.mock('./vrmSource.js', () => ({
 }))
 
 vi.mock('./modelVault.js', () => ({
+  putPrivateAvatar: async (cid: string, bytes: Uint8Array) => {
+    vaultPuts.push({ cid, bytes })
+    vaulted.set(cid, bytes)
+    return true
+  },
   putForeignModel: async (cid: string, bytes: Uint8Array) => {
     vaultPuts.push({ cid, bytes })
     vaulted.set(cid, bytes)
@@ -127,10 +133,19 @@ describe('addForeignToCatalog', () => {
   })
 
   it('addToCatalog (the local-upload path) still publishes and records no origin', async () => {
-    const item = await addToCatalog('avatar', 'My Avatar', localUploadBytes(new Uint8Array([5, 6, 7])))
+    const item = await addToCatalog('avatar', 'My Avatar', localUploadBytes(vrm1({ avatarPermission: 'everyone', allowRedistribution: true })))
     expect(publishCalls.some((c) => c.name === 'My Avatar')).toBe(true)
     expect(item.origin).toBeUndefined()
     expect(listCatalog('avatar')[0].origin).toBeUndefined()
+  })
+
+  it('keeps personal-use uploads away from the shared content store and catalog handoff', async () => {
+    const bytes = vrm1({ avatarPermission: 'everyone', allowRedistribution: false })
+    const item = await addToCatalog('avatar', 'Private avatar', localUploadBytes(bytes))
+    expect(publishCalls).toEqual([])
+    expect(spaceSyncCalls.at(-1)).toEqual([])
+    expect(vaultPuts).toEqual([{ cid: item.cid, bytes }])
+    expect(await catalogBytes(item.cid)).toEqual(bytes)
   })
 })
 
@@ -228,7 +243,7 @@ describe('markCatalogItemForeign', () => {
 
 describe('the "TC Space" shared-bus hook (interop/tcSpace.ts)', () => {
   it('republishes after a local add, including the new item', async () => {
-    await addToCatalog('avatar', 'My Avatar', localUploadBytes(new Uint8Array([1])))
+    await addToCatalog('avatar', 'My Avatar', localUploadBytes(vrm1({ avatarPermission: 'everyone', allowRedistribution: true })))
 
     expect(spaceSyncCalls.length).toBeGreaterThan(0)
     const lastCall = spaceSyncCalls[spaceSyncCalls.length - 1]

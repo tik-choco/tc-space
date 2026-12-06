@@ -395,6 +395,7 @@ export class World {
       this.localRig.setVrm(vrm)
       return 'ok'
     } catch {
+      if (token !== this.localAvatarToken || this.disposed) return 'superseded'
       // Bad bytes: put the primitive fallback back explicitly rather than
       // leaving whatever was mid-swap. AvatarRig doesn't do this for us the
       // way it does on construction — setVrm(null) is what restores it.
@@ -542,7 +543,7 @@ export class World {
     this.scene.add(view.root)
   }
 
-  async setRemoteAvatar(id: string, bytes: Uint8Array): Promise<void> {
+  async setRemoteAvatar(id: string, cid: string, bytes: Uint8Array): Promise<void> {
     const token = (this.remoteAvatarTokens.get(id) ?? 0) + 1
     this.remoteAvatarTokens.set(id, token)
     const vrm = await loadVrmFromBytes(bytes)
@@ -551,7 +552,13 @@ export class World {
       disposeVrm(vrm)
       return
     }
-    view.setVrm(vrm)
+    view.setVrm(vrm, cid)
+  }
+
+  /** Puts a peer back on the default avatar (they stopped sharing a model). */
+  clearRemoteAvatar(id: string): void {
+    this.remoteAvatarTokens.set(id, (this.remoteAvatarTokens.get(id) ?? 0) + 1)
+    this.remotes.get(id)?.setVrm(null)
   }
 
   updateRemoteState(id: string, s: PlayerState): void {

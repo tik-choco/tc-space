@@ -48,8 +48,32 @@ export type PlayerProfile = {
   name: string
   /** #rrggbb accent color for name tags / chat. */
   color: string
-  /** CID of the peer's VRM in the shared mistlib store, if published. */
+  /** Local avatar catalog key, or the shared VRM CID on a received profile. */
   avatarCid?: string
+  /** Credit text for a received avatar. */
+  avatarCredit?: string
+  /**
+   * Local-only: how the model behind `avatarCid` may be shared. Never put on
+   * the wire; the net layer uses it to decide what (if anything) of
+   * `avatarCid` other players are told. Absent means "not checked yet", which
+   * is treated as not shareable.
+   */
+  avatarShare?: AvatarShare
+}
+
+/** Whether a model's terms let it be handed to other people. */
+export type AvatarDistribution = 'distributable' | 'personalOnly' | 'unknown'
+
+/** The sharing decision for one avatar CID (see src/avatar/share.ts). */
+export type AvatarShare = {
+  /** The avatarCid this decision was made for; a decision for another CID is ignored. */
+  cid: string
+  distribution: AvatarDistribution
+  /** Shared CID when the equipped model was stored under a private catalog key. */
+  sharedCid?: string
+  /** CID of a licensed stand-in to send in place of a model that can't be shared. */
+  fallbackCid?: string
+  credit?: string
 }
 
 export type ChatMessage = {

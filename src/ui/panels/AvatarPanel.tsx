@@ -5,6 +5,7 @@ import type { CharacterIndexEntry } from '../../interop/townCharacters'
 import { PanelShell } from './PanelShell'
 import { CatalogPanel } from './CatalogPanel'
 import { AvatarPreview3D } from './AvatarPreview3D'
+import { AvatarUsageInfo } from './AvatarUsageInfo'
 
 type Props = Pick<
   GameOverlayProps,
@@ -77,7 +78,9 @@ export function AvatarPanel(props: Props) {
           fallback in place and reports back here instead, per World.ts's
           contract. This is purely "tell the user", the world is already
           consistent by the time avatarError is set. */}
-      {props.avatarError && <p class="panel-error" role="alert">{t('avatar.invalid')}</p>}
+      {props.avatarError && (
+        <p class="panel-error" role="alert">{t(props.avatarError === 'usageBlocked' ? 'avatar.usage.blocked' : 'avatar.invalid')}</p>
+      )}
       <CatalogPanel
         items={props.avatars}
         currentCid={props.currentAvatarCid}
@@ -105,6 +108,7 @@ export function AvatarPanel(props: Props) {
           const isForeign = origin === 'foreign'
           return (
             <div class="preview-actions">
+              <AvatarUsageInfo key={item.cid} item={item} />
               {isForeign && (
                 <span class="cat-format" style="align-self: center;">
                   {t('avatar.foreignSource', { name: source?.name || t('avatar.foreignUnknown') })}
