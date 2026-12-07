@@ -21,7 +21,7 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     env:
-      VITE_BASE_PATH: /tc-vrsns2/
+      VITE_BASE_PATH: /tc-space/
     permissions:
       contents: read
       pages: write

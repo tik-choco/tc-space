@@ -1,8 +1,12 @@
-# tc-vrsns2
+# TC Space (tc-space)
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
 公開可能な素材で構成された P2P メタバースです。tc-vrsns の後継プロジェクトで、Preact、Vite、TypeScript を使用しています。
+
+公開ページ: https://tik-choco.github.io/tc-space/
+
+> このリポジトリの旧名は `tc-vrsns2` です。保存済みのデータや旧版の利用者との互換のため、保存キー、IndexedDB の名前、P2P のルーム名、共有バスの識別子には `tc-vrsns2` / `vrsns2` の接頭辞を残しています。
 
 - mistlib（P2P/WASM）でプレイヤーの状態を同期し、テキストチャットと音声チャットを提供します。
 - 歩行と走行にはプロジェクト独自のモーションを使用し、待機・ジャンプ・落下のアニメーションはコードで生成します。標準アバターは基本図形を組み合わせて作られています。
@@ -11,7 +15,7 @@
 
 ## 役割
 
-tc-vrsns2 は、アバターで参加できる共有空間です。キャラクター情報の管理は tc-town が担います。tc-vrsns2 は共有バスの `character-index` を読み取り専用で参照し、選んだキャラクターの VRM をアバターとして使用します。
+TC Space は、アバターで参加できる共有空間です。キャラクター情報の管理は tc-town が担います。TC Space は共有バスの `character-index` を読み取り専用で参照し、選んだキャラクターの VRM をアバターとして使用します。
 
 ## アーキテクチャ
 

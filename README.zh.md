@@ -1,8 +1,12 @@
-# tc-vrsns2
+# TC Space (tc-space)
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-tc-vrsns2 是一个使用可公开发布的素材搭建的 P2P 元宇宙，也是 tc-vrsns 的后继项目。项目采用 Preact、Vite 和 TypeScript。
+TC Space 是一个使用可公开发布的素材搭建的 P2P 元宇宙，也是 tc-vrsns 的后继项目。项目采用 Preact、Vite 和 TypeScript。
+
+在线访问：https://tik-choco.github.io/tc-space/
+
+> 本仓库原名 `tc-vrsns2`。为了兼容已保存的数据和旧版本的用户，存储键、IndexedDB 名称、P2P 房间名和共享总线标识符仍保留 `tc-vrsns2` / `vrsns2` 前缀。
 
 - 使用 mistlib（P2P/WASM）同步玩家状态，并提供文字聊天和语音聊天。
 - 行走和奔跑使用项目原创的动作片段，待机、跳跃和下落动画由代码生成。默认头像由基本几何体组成。
@@ -11,7 +15,7 @@ tc-vrsns2 是一个使用可公开发布的素材搭建的 P2P 元宇宙，也�
 
 ## 项目定位
 
-tc-vrsns2 提供一个可以用虚拟形象加入的共享空间。角色资料由 tc-town 管理。tc-vrsns2 以只读方式访问共享总线上的 `character-index`，并将所选角色的 VRM 用作虚拟形象。
+TC Space 提供一个可以用虚拟形象加入的共享空间。角色资料由 tc-town 管理。TC Space 以只读方式访问共享总线上的 `character-index`，并将所选角色的 VRM 用作虚拟形象。
 
 ## 架构
 

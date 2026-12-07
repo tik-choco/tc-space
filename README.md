@@ -1,8 +1,15 @@
-# tc-vrsns2
+# TC Space (tc-space)
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
 A P2P metaverse built only from assets that are safe to release publicly (successor to tc-vrsns).
+
+Live: https://tik-choco.github.io/tc-space/
+
+> This repository was formerly named `tc-vrsns2`. Storage keys, the IndexedDB
+> name, P2P room names, and shared-bus identifiers keep the `tc-vrsns2` /
+> `vrsns2` prefix on purpose, so existing local data and peers on older builds
+> stay compatible.
 
 - Preact + Vite + TypeScript
 - mistlib (P2P/WASM) for state sync, text chat, and voice chat (live audio tracks)
@@ -13,7 +20,7 @@ A P2P metaverse built only from assets that are safe to release publicly (succes
 
 ## Role
 
-tc-vrsns2 is the shared space, not a character runtime.
+TC Space is the shared space, not a character runtime.
 
 - It reads tc-town's `character-index` shared-bus topic **read-only**
   (`src/interop/townCharacters.ts`) and never writes back to it — tc-town
@@ -23,7 +30,7 @@ tc-vrsns2 is the shared space, not a character runtime.
   not consumed.
 - **No AI runtime lives here.** There is no LLM/inference call in this
   repository; holding a conversation as a character is out of scope for
-  tc-vrsns2.
+  TC Space.
 
 ## Architecture
 
