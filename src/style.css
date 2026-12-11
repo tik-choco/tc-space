@@ -2704,6 +2704,27 @@ body {
   margin: var(--sp-2) 0 0;
 }
 
+.preview-static .join-card p,
+.preview-static-title,
+.preview-static-subtitle {
+  margin: 0;
+}
+.preview-static-title {
+  font-size: 1.25rem;
+}
+.preview-static-subtitle {
+  font-size: 1rem;
+}
+.preview-static-hint {
+  color: var(--text-dim);
+}
+.preview-static-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: var(--sp-2);
+}
+
 @media (pointer: coarse) {
   .preview-bar {
     margin-inline-end: calc(4.5rem + var(--sa-r));

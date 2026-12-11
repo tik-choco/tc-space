@@ -3,7 +3,15 @@ import { useTranslation } from '../i18n'
 import { World } from '../world/World'
 import { MobileControls } from './MobileControls'
 
-export function ControlsPreview({ onExit }: { onExit: () => void }) {
+type Props = {
+  onExit: () => void
+  /** The app already knows this device cannot render 3D (the session's own
+   * World failed to construct). Retrying cannot change that, so skip the 3D
+   * attempt and show setup guidance with a static summary of the controls. */
+  rendererUnavailable?: boolean
+}
+
+export function ControlsPreview({ onExit, rendererUnavailable = false }: Props) {
   const { t } = useTranslation()
   const canvas = useRef<HTMLCanvasElement>(null)
   const exit = useRef<HTMLButtonElement>(null)
@@ -12,6 +20,10 @@ export function ControlsPreview({ onExit }: { onExit: () => void }) {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (rendererUnavailable) {
+      exit.current?.focus()
+      return
+    }
     if (!canvas.current) return
     try {
       world.current = new World(canvas.current)
@@ -29,7 +41,27 @@ export function ControlsPreview({ onExit }: { onExit: () => void }) {
       world.current?.dispose()
       world.current = null
     }
-  }, [attempt])
+  }, [attempt, rendererUnavailable])
+
+  if (rendererUnavailable) {
+    return (
+      <div class="join-screen preview-static" role="region" aria-labelledby="preview-static-title">
+        <div class="join-card">
+          <h2 id="preview-static-title" class="preview-static-title">{t('preview.staticTitle')}</h2>
+          <p role="alert">{t('preview.unsupported')}</p>
+          <p class="preview-static-hint">{t('preview.unsupportedHelp')}</p>
+          <h3 class="preview-static-subtitle">{t('preview.staticControls')}</h3>
+          <ul class="preview-static-list">
+            <li>{t('preview.desktop')}</li>
+            <li>{t('preview.touch')}</li>
+          </ul>
+          <button type="button" class="btn btn-primary" ref={exit} onClick={onExit}>
+            {t('preview.exit')}
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <>

@@ -124,7 +124,7 @@ export function App() {
         />
       )}
       {preview && (
-        <ControlsPreview onExit={() => {
+        <ControlsPreview rendererUnavailable={session.errorCode === 'renderer'} onExit={() => {
           setPreview(false)
           session.setInputEnabled(true)
         }} />

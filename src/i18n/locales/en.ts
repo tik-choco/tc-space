@@ -7,7 +7,7 @@
 export const en = {
   // App / shell
   'app.title': 'TC Space',
-  'app.tagline': 'A peer-to-peer metaverse — no servers, just people.',
+  'app.tagline': 'A peer-to-peer metaverse — no dedicated game server; relays help players find each other.',
   'join.activityDescription': 'Walk around a 3D room and chat with friends.',
 
   // Join screen
@@ -38,6 +38,10 @@ export const en = {
   'preview.exit': 'Back to join form',
   'preview.retry': 'Retry preview',
   'preview.error': 'The 3D preview couldn’t start. Try again, or return to the join form if it still won’t start.',
+  'preview.staticTitle': 'Controls',
+  'preview.unsupported': "3D can't start on this device, so here is a summary of the controls instead.",
+  'preview.unsupportedHelp': 'To use 3D, turn on hardware acceleration (graphics acceleration) in your browser settings and restart the browser, or open this page in an up-to-date Chrome, Edge, Firefox, or Safari.',
+  'preview.staticControls': 'How to move',
   'preview.desktop': 'WASD to move · Space to jump · Click the scene to look around · Esc releases the mouse',
   'preview.touch': 'Drag the joystick to move. Swipe the scene to look around.',
   'join.errorRenderer': "This device can't display 3D — WebGL is unavailable or blocked.",

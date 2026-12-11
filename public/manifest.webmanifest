@@ -1,7 +1,7 @@
 {
   "name": "TC Space",
   "short_name": "TC Space",
-  "description": "A peer-to-peer metaverse — no servers, just people.",
+  "description": "A peer-to-peer metaverse — no dedicated game server; relays help players find each other.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "any",

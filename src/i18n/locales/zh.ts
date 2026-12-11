@@ -5,7 +5,7 @@ import type { Dict } from './en'
 export const zh: Dict = {
   // App / shell
   'app.title': 'TC Space',
-  'app.tagline': '点对点元宇宙——没有服务器，只有人。',
+  'app.tagline': '点对点元宇宙——没有专用游戏服务器，通过中继寻找彼此。',
   'join.activityDescription': '在 3D 房间里走走，和朋友聊天。',
 
   // Join screen
@@ -36,6 +36,10 @@ export const zh: Dict = {
   'preview.exit': '返回加入表单',
   'preview.retry': '重试预览',
   'preview.error': '无法启动 3D 预览。请重试，如果仍无法启动，可以返回加入表单。',
+  'preview.staticTitle': '操作说明',
+  'preview.unsupported': '此设备无法启动 3D，因此改为显示操作说明。',
+  'preview.unsupportedHelp': '要使用 3D，请在浏览器设置中开启硬件加速（图形加速）并重启浏览器，或使用最新版 Chrome、Edge、Firefox 或 Safari 打开此页面。',
+  'preview.staticControls': '移动与视角',
   'preview.desktop': 'WASD 移动 · 空格键跳跃 · 点击场景后移动鼠标环顾 · Esc 释放鼠标',
   'preview.touch': '拖动摇杆移动，滑动场景调整视角。',
   'join.errorRenderer': '此设备无法显示 3D 内容——WebGL 不可用或已被屏蔽。',

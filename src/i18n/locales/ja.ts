@@ -5,7 +5,7 @@ import type { Dict } from './en'
 export const ja: Dict = {
   // App / shell
   'app.title': 'TC Space',
-  'app.tagline': 'サーバー不要のP2Pメタバース。つながるのは人と人だけ。',
+  'app.tagline': 'P2Pメタバース。専用のゲームサーバーはなく、相手探しにはリレーを利用します。',
   'join.activityDescription': '3Dの部屋を歩き回って、友だちとチャットできます。',
 
   // Join screen
@@ -36,6 +36,10 @@ export const ja: Dict = {
   'preview.exit': '参加フォームに戻る',
   'preview.retry': 'プレビューを再試行',
   'preview.error': '3Dプレビューを開始できませんでした。再試行しても開始できない場合は、参加フォームに戻れます。',
+  'preview.staticTitle': '操作方法',
+  'preview.unsupported': 'この端末では3Dを開始できないため、操作方法の一覧を表示しています。',
+  'preview.unsupportedHelp': '3Dを使うには、ブラウザーの設定でハードウェアアクセラレーション（グラフィックアクセラレーション）を有効にしてブラウザーを再起動するか、最新の Chrome、Edge、Firefox、Safari で開いてください。',
+  'preview.staticControls': '移動と視点',
   'preview.desktop': 'WASDで移動・スペースでジャンプ・画面をクリックして視点を操作・Escでマウスを解除',
   'preview.touch': 'ジョイスティックをドラッグして移動し、画面をスワイプして視点を操作します。',
   'join.errorRenderer': 'この端末では3Dを表示できません。WebGLが利用できないか、ブロックされています。',

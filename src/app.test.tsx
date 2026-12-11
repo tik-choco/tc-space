@@ -512,6 +512,30 @@ it.each([
   expect(failed.dispose).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['en', 'Back to join form', "3D can't start on this device, so here is a summary of the controls instead.", 'hardware acceleration'],
+  ['ja', '参加フォームに戻る', 'この端末では3Dを開始できないため、操作方法の一覧を表示しています。', 'ハードウェアアクセラレーション'],
+  ['zh-CN', '返回加入表单', '此设备无法启动 3D，因此改为显示操作说明。', '硬件加速'],
+] as const)('shows static controls instead of a 3D preview when WebGL is already known to be unavailable in %s', (locale, exit, alert, help) => {
+  setLocale(locale)
+  session.errorCode = 'renderer'
+  const open = openPreview()
+  const nodes = open.render()
+  expect(createWorld).not.toHaveBeenCalled()
+  expect(nodes.some((node) => node.type === 'canvas')).toBe(false)
+  expect(nodes.find((node) => node.props.role === 'alert')?.props.children).toBe(alert)
+  expect(nodes.some((node) => typeof node.props.children === 'string' && node.props.children.includes(help))).toBe(true)
+  expect(nodes.some((node) => node.props.children === t('preview.desktop'))).toBe(true)
+  expect(nodes.some((node) => node.props.children === t('preview.touch'))).toBe(true)
+  expect(nodes.some((node) => node.props.children === t('preview.retry'))).toBe(false)
+  expect(open.exitFocus).toHaveBeenCalledOnce()
+  clickButton(nodes, exit)
+  open.unmount()
+  const returned = renderApp()
+  expect(returned.form[0].props.hidden).toBe(false)
+  expect(returned.app.some((node) => node.type === ControlsPreview)).toBe(false)
+})
+
 it('returns to the join form after the controls preview fails again', () => {
   setLocale('en')
   const open = openPreview()
@@ -568,8 +592,8 @@ function openPreview() {
         [nodes.find((node) => node.type === 'canvas'), canvasFocus],
         [retryButton(nodes, t('preview.exit')), exitFocus],
       ] as const) {
-        const ref = node?.ref as { current: unknown }
-        ref.current = { focus }
+        const ref = node?.ref as { current: unknown } | undefined
+        if (ref) ref.current = { focus }
       }
       for (const effect of effects.splice(0)) {
         const cleanup = effect()
