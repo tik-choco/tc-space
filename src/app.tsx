@@ -9,7 +9,12 @@ import { loadLastRoomId, saveLastRoomId, saveLocalProfile } from './profile/loca
 import { loadResumeState } from './profile/resumeState'
 import { useTranslation } from './i18n'
 
-export function App() {
+type Props = {
+  onOpenRealSpace?: () => void
+  autoResume?: boolean
+}
+
+export function App({ onOpenRealSpace, autoResume = true }: Props = {}) {
   const session = useSession()
   const [friendRoomId, setFriendRoomId] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
@@ -31,14 +36,14 @@ export function App() {
   )
 
   const [resumeUi, setResumeUi] = useState<'active' | 'failed' | 'retrying' | 'inactive'>(
-    resumeRecord ? 'active' : 'inactive',
+    autoResume && resumeRecord ? 'active' : 'inactive',
   )
   const autoResumeStarted = useRef(false)
   const retryPending = useRef(false)
 
   // Kick off the auto-resume join exactly once per app load.
   useEffect(() => {
-    if (!resumeRecord || autoResumeStarted.current) return
+    if (!autoResume || !resumeRecord || autoResumeStarted.current) return
     autoResumeStarted.current = true
     void session.resumeJoin(resumeRecord, session.profile)
     // Mount-only: use the resume record and profile from the initial render.
@@ -120,11 +125,12 @@ export function App() {
             session.setInputEnabled(false)
             setPreview(true)
           }}
+          onOpenRealSpace={onOpenRealSpace}
           onRetryResume={resumeUi === 'failed' || resumeUi === 'retrying' ? retryResume : undefined}
         />
       )}
       {preview && (
-        <ControlsPreview onExit={() => {
+        <ControlsPreview rendererUnavailable={session.errorCode === 'renderer'} onExit={() => {
           setPreview(false)
           session.setInputEnabled(true)
         }} />

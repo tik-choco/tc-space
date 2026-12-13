@@ -2,6 +2,16 @@ import path from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 import preact from '@preact/preset-vite'
 
+// js-aruco2 writes to top-level `this`, which Node binds to module.exports.
+// Make the exports explicit so Rolldown recognizes both files as CommonJS.
+const arucoCommonJs = {
+  name: 'aruco-commonjs',
+  transform(code: string, id: string) {
+    if (!/\/js-aruco2\/src\/(aruco|cv)\.js$/.test(id)) return
+    return code.replace(/^this\.(AR|CV) =/m, 'module.exports.$1 =').replace('this.CV || require(', 'require(')
+  },
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // The mist engine normally comes from npm (@tik-choco/mistlib). Point
@@ -28,9 +38,12 @@ export default defineConfig(({ mode }) => {
 
   return {
   base: process.env.VITE_BASE_PATH || '/',
-  plugins: [preact()],
+  plugins: [preact(), { ...arucoCommonJs, enforce: 'pre' }],
   resolve: { alias },
-  optimizeDeps: { exclude: ['@tik-choco/mistlib', '@tik-choco/mistlib-web'] },
+  optimizeDeps: {
+    exclude: ['@tik-choco/mistlib', '@tik-choco/mistlib-web'],
+    rolldownOptions: { plugins: [arucoCommonJs] },
+  },
   // The dev server refuses to serve files outside the project root
   // (server.fs.allow) — and the local engine lives outside it. Widen the
   // allow list to exactly the aliased pkg dir (plus the project root) only

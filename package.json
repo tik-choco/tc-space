@@ -28,7 +28,10 @@
     "test:e2e:crouch": "node scripts/e2e-crouch.mjs",
     "spike:voice": "node scripts/spike-voice-network.mjs",
     "test:e2e:tcspace": "node scripts/e2e-tcspace.mjs",
-    "test:e2e:drop-multi": "node scripts/e2e-drop-multi.mjs"
+    "test:e2e:drop-multi": "node scripts/e2e-drop-multi.mjs",
+    "test:e2e:realspace": "node scripts/e2e-realspace.mjs",
+    "test:e2e:webxr": "node scripts/e2e-webxr.mjs",
+    "test:e2e:companion": "node scripts/e2e-companion.mjs"
   },
   "dependencies": {
     "@mkkellogg/gaussian-splats-3d": "^0.4.7",
@@ -36,6 +39,7 @@
     "@tik-choco/mistai": "^0.11.0-beta.3",
     "@tik-choco/mistlib": "0.8.0-beta.6",
     "@tik-choco/mistlib-web": "0.3.0",
+    "js-aruco2": "^2.0.0",
     "lucide-preact": "^0.469.0",
     "preact": "^10.29.3",
     "three": "^0.183.2"

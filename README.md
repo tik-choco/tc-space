@@ -54,6 +54,91 @@ The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mi
 
 Branches: `main` (release) / `develop` (work).
 
+## Real-space mode (tabletop AR)
+
+One resident lives on your desk, where you tapped it or on a printed marker. Open it
+from the join form or directly with `?mode=real-space`. Code: `src/realspace/`.
+
+1. Run `npm ci && npm run build && npm run preview`, then open
+   `http://localhost:4173/?mode=real-space`.
+2. Open the marker from the start card, print it at 100% (the black square is 80 mm
+   wide) and lay it flat with the arrow pointing toward you.
+3. Start the camera and send the resident to the usual seat or the lamp. Hide the
+   marker and the overlay disappears; show it again and the resident is where it was.
+4. Refuse the camera, or choose 3D, to see the same resident without AR.
+
+Browsers only allow the camera over HTTPS or on `localhost`. To try an Android
+phone, forward port 4173 over USB (`chrome://inspect` → Port forwarding) and open
+the `localhost` URL on the phone. An iPhone needs an HTTPS host.
+
+- The resident is a tc-town character whose VRM is already in this browser's shared
+  library, or a built-in stand-in. Nothing is fetched over P2P.
+- The normal app is not running in this mode: no room, discovery, microphone, or
+  sending of video. Closing the mode stops the camera and does not rejoin a room.
+- The marker defines the coordinates (1 unit = 10 cm at the printed size). The field
+  of view is assumed to be 62° along the long side of the image, so the overlay may
+  be slightly off on cameras that differ.
+- External brains connect through `src/realspace/residentPort.ts` only: the commands
+  are `goto` (`seat` / `lamp`) and `wait`, and snapshots carry no camera data. No
+  transport is attached yet. With `?mode=real-space&debug` you can try it in the
+  console: `__tcRealSpace.port.dispatch({ v: 1, type: 'goto', spot: 'lamp' })`.
+- `npm run test:e2e:realspace` checks a production build with a simulated camera.
+
+### AR without a marker (Chrome on Android)
+
+Experimental: it has only been checked with a simulated device, not on a real phone yet.
+
+It needs a phone that supports [ARCore](https://developers.google.com/ar/devices), and a
+Chrome whose WebXR supports `immersive-ar` sessions with both `hit-test` (finding the desk)
+and `dom-overlay` (showing the buttons over the camera). The page must be on HTTPS or on
+`localhost` (port forwarding as above). The start card then shows **Start AR without a
+marker (experimental)**. If `hit-test` or `dom-overlay` turns out to be missing when you
+start, the resident is shown in 3D instead.
+
+1. Move the phone slowly over the desk until a ring appears, then tap where the room
+   should stand. Its front turns toward you, at the same 1 unit = 10 cm as the marker.
+2. The seat, the lamp and Errands work as usual. **Choose another place** starts over.
+3. While the phone loses track of the desk, the resident is hidden and waits. Leaving AR
+   (the back button, or hiding the page) shows the same resident in 3D.
+
+- The page asks for `hit-test`, `dom-overlay` and, if available, `anchors`. It does not
+  ask for camera pixels or depth, so it never receives them.
+- The tapped place is kept in memory only and is gone when AR ends. It is neither stored
+  nor sent; MISTL still gets only `seat` or `lamp`. Two phones do not share one physical place.
+- Not available on iPhone; use the marker there.
+- `npm run test:e2e:webxr` checks a production build with a simulated WebXR device and a
+  simulated MISTL. It says nothing about tracking on a real phone.
+
+### MISTL Companion
+
+Real-space mode can show one companion kept by a
+[MISTL](https://github.com/tik-choco/mistl/blob/develop/docs/companion.md) daemon: hand it
+a memo, close the page, and find the envelope later, in any paired browser. Code:
+`src/companion/`.
+
+1. On the MISTL machine, create an OpenClaw VM and a companion, then run
+   `mistl companion pair ID --device NAME` once for each browser.
+2. Add this page's origin (for example `http://localhost:4173`) to
+   `companion.allowed_origins`. This needs a MISTL that has the setting: `develop` at
+   [`131835f`](https://github.com/tik-choco/mistl/commit/131835f) or later. Releases up to
+   v0.4.0-beta.1 do not have it.
+3. Open real-space mode → **Errands**, then enter the address (default
+   `http://127.0.0.1:6478`) and that browser's device token.
+
+- A memo is sent only after you confirm its preview. Nothing in the envelope or the
+  conversation is made up here: without a live VM the panel says "request only".
+- While connected, the resident's place (`seat` or `lamp`) is the daemon's: choose it in
+  one browser and it is the same in every paired one. Only that name is shared, and the
+  VM and the Board never get it. Coordinates, a stop on the way, appearance, camera and
+  voice stay in the browser.
+- Without a connection, or with a daemon that does not report `spot`, the place is kept
+  per browser as before. Moves made while the daemon is unreachable are local too, and
+  its place wins when it is back.
+- Only the address and the token are saved here (`tc-vrsns2:companion-v1`); the memo,
+  envelope and conversation always come from the daemon. Disconnecting deletes the token.
+- `npm run test:e2e:companion` runs the flow in two separate browsers against a real
+  daemon and VM. The setup is at the top of `scripts/e2e-companion.mjs`.
+
 ## Networking
 
 - Signaling: mistlib Nostr mode with an app-specific invite namespace; the relay
@@ -82,6 +167,8 @@ Branches: `main` (release) / `develop` (work).
 - Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`, `tc-shared-did-identity-cid-v1`
 - Read-only foreign localStorage: `tc-storage-snapshot-v1`
 - App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room), `tc-vrsns2-did-identity-v1`
+- App-local localStorage for real-space mode: `tc-vrsns2:real-space-v1` (resident ID and position)
+- App-local localStorage for the MISTL Companion connection: `tc-vrsns2:companion-v1` (address and device token)
 - App-local **sessionStorage**: `tc-vrsns2:node-id` — per-tab on purpose; a
   localStorage node id would be shared by every tab of the origin, and two
   tabs with the same id drop each other's messages as "self"
@@ -103,5 +190,6 @@ VRM meta license information).
 
 - [three.js](https://github.com/mrdoob/three.js) — MIT License
 - [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) — MIT License
+- [js-aruco2](https://github.com/damianofalcioni/js-aruco2) — MIT License
 - [preact](https://github.com/preactjs/preact) — MIT License
 - [lucide](https://github.com/lucide-icons/lucide) — ISC License

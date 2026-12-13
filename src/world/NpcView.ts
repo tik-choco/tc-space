@@ -35,7 +35,7 @@ import {
   type Vec3,
 } from './npcPresence'
 import { BUBBLE_GAP_ABOVE_TAG, ChatBubble, NameTag } from './overheadSprites'
-import { loadVrmFromBytes } from './vrmLoader'
+import { disposeVrm, loadVrmFromBytes } from './vrmLoader'
 
 /** NPCs have no PlayerProfile of their own to pull a color from, so the tag/rig tint is fixed — distinct from the default player blue and the UI's teal accent. */
 const NPC_ACCENT_COLOR = '#c98a3f'
@@ -91,11 +91,11 @@ export class NpcView {
   /** Current locomotion anim, held so playAnim() is only called on a CHANGE (see AvatarRig.playAnim — calling it every frame would restart the clip every frame). */
   private locomotionAnim: LocomotionAnim = 'idle'
 
-  constructor(name: string) {
+  constructor(name: string, nameTagHeight?: number) {
     this.root = new THREE.Group()
     this.rig = new AvatarRig(NPC_ACCENT_COLOR)
     this.root.add(this.rig.root)
-    this.nameTag = new NameTag()
+    this.nameTag = new NameTag(nameTagHeight)
     this.nameTag.setLabel(name, NPC_ACCENT_COLOR)
     this.root.add(this.nameTag.sprite)
     this.chatBubble = new ChatBubble()
@@ -119,14 +119,23 @@ export class NpcView {
    * simply have nothing to touch on the primitive (see AvatarRig.applyGaze/
    * applyMouth), so this is also what keeps presence safe on it.
    */
-  async loadVrm(bytes: Uint8Array): Promise<void> {
+  async loadVrm(bytes: Uint8Array, options?: { localOnly?: boolean; signal?: AbortSignal }): Promise<boolean> {
     try {
-      const vrm = await loadVrmFromBytes(bytes)
-      this.rig.setVrm(vrm)
+      if (options?.signal?.aborted) return false
+      const vrm = await loadVrmFromBytes(bytes, options?.localOnly)
+      if (options?.signal?.aborted) {
+        disposeVrm(vrm)
+        return false
+      }
+      this.rig.setVrm(vrm, !options?.localOnly)
+      return true
     } catch {
-      // Primitive fallback stays in place — AvatarRig installs it by default
-      // and this never called setVrm to replace it.
+      return false
     }
+  }
+
+  clearVrm(): void {
+    this.rig.setVrm(null)
   }
 
   /** See noticeRange's doc. Ignored (keeps the previous value) for a non-finite or non-positive radius — a malformed/absent NpcBinding must not zero out gaze/turn entirely. */

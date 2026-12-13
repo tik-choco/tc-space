@@ -45,11 +45,34 @@ function getPageNodeId(): string {
 
 let node: InstanceType<typeof MistNode> | null = null;
 let initPromise: Promise<InstanceType<typeof MistNode>> | null = null;
+let suspended = false
+let suspensionGeneration = 0
+
+// A mode switch can leave the discovery lobby while its shared engine is
+// still starting. Release that engine too, and gate late network callers.
+export function suspendMistNode(): () => void {
+  suspended = true
+  suspensionGeneration += 1
+  const release = () => {
+    if (!suspended || !node || !(node as unknown as { initialized: boolean }).initialized) return
+    try {
+      node.leaveAllRooms()
+      dispatchInstalledOn = null
+    } catch (error) {
+      console.warn('[mistlib] could not release the engine', error)
+    }
+  }
+  if (initPromise) void initPromise.then(release, release)
+  else release()
+  return () => { suspended = false }
+}
 
 // Resolves once the page's single MistNode is ready to use. Creates it on
 // first call; re-initializes it if leaveAllRooms() tore it down. That call
 // fully decommissions the node, so the next consumer needs to bring it back up.
 export async function ensureMistNode(): Promise<InstanceType<typeof MistNode>> {
+  if (suspended) throw new Error('MistNode is suspended')
+  const generation = suspensionGeneration
   // `initialized` is a real runtime property the @tik-choco/mistlib-web wrapper sets
   // (flipped back to false by leaveAllRooms()) but it isn't part of the
   // package .d.ts's public surface — hence the cast rather than a type
@@ -63,11 +86,14 @@ export async function ensureMistNode(): Promise<InstanceType<typeof MistNode>> {
       console.log(`[mistlib] engine version=${engineVersion} build=${engineBuild}`);
       return node;
     })();
-    initPromise.finally(() => {
-      initPromise = null;
-    });
+    const reset = () => {
+      initPromise = null
+    }
+    void initPromise.then(reset, reset)
   }
-  return initPromise;
+  const ready = await initPromise
+  if (generation !== suspensionGeneration) throw new Error('MistNode was suspended during startup')
+  return ready
 }
 
 // The page's single MistNode's own id — this participant's identity toward

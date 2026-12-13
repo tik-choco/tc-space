@@ -1,6 +1,7 @@
 // Byte-based VRM loading (ported from tc-vrm-viewer). Works for VRM 0.x and
 // 1.0; VRM 0.x scenes are rotated so every model faces +Z like VRM 1.0.
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { LoadingManager } from 'three'
 import { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 
 export type VrmMeta = {
@@ -77,23 +78,39 @@ export async function extractVrmThumbnail(bytes: Uint8Array): Promise<string | n
   }
 }
 
-export async function loadVrmFromBytes(bytes: Uint8Array): Promise<VRM> {
+export async function loadVrmFromBytes(bytes: Uint8Array, localOnly = false): Promise<VRM> {
+  let blockedResource = false
+  let vrmLoader = loader
+  if (localOnly) {
+    const manager = new LoadingManager().setURLModifier((url) => {
+      if (/^(data|blob):/.test(url)) return url
+      blockedResource = true
+      throw new Error('External VRM resource')
+    })
+    vrmLoader = new GLTFLoader(manager).register((parser) => new VRMLoaderPlugin(parser))
+  }
   const arrayBuffer = bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
   ) as ArrayBuffer
-  const gltf = await loader.parseAsync(arrayBuffer, '')
-  const vrm = gltf.userData.vrm as VRM
-  VRMUtils.removeUnnecessaryVertices(gltf.scene)
-  VRMUtils.combineSkeletons(gltf.scene)
-  VRMUtils.combineMorphs(vrm)
-  // Make VRM 0.x models face +Z like VRM 1.0 models.
-  VRMUtils.rotateVRM0(vrm)
-  vrm.scene.traverse((object) => {
-    object.frustumCulled = false
-    if ((object as { isMesh?: boolean }).isMesh) object.castShadow = true
-  })
-  return vrm
+  const gltf = await vrmLoader.parseAsync(arrayBuffer, '')
+  try {
+    const vrm = gltf.userData.vrm as VRM | undefined
+    if (!vrm || blockedResource) throw new Error('VRM could not be loaded')
+    VRMUtils.removeUnnecessaryVertices(gltf.scene)
+    VRMUtils.combineSkeletons(gltf.scene)
+    VRMUtils.combineMorphs(vrm)
+    // Make VRM 0.x models face +Z like VRM 1.0 models.
+    VRMUtils.rotateVRM0(vrm)
+    vrm.scene.traverse((object) => {
+      object.frustumCulled = false
+      if ((object as { isMesh?: boolean }).isMesh) object.castShadow = true
+    })
+    return vrm
+  } catch (error) {
+    VRMUtils.deepDispose(gltf.scene)
+    throw error
+  }
 }
 
 /** Extract displayable meta (name / authors / license) from VRM 0.x or 1.0 meta. */
