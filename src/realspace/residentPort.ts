@@ -1,4 +1,4 @@
-import { goTo, isSpotId, stepRoom, waitHere, type RoomState, type SpotId } from './room'
+import { goTo, isSpotId, placeAt, stepRoom, waitHere, type RoomState, type SpotId } from './room'
 
 export type ResidentCommand = { v: 1; type: 'goto'; spot: SpotId } | { v: 1; type: 'wait' }
 
@@ -72,6 +72,7 @@ export function createResidentController(initial: RoomState) {
     selectResident(residentId: string) {
       if (residentId !== room.residentId) setRoom({ ...room, residentId })
     },
+    place(spot: SpotId) { setRoom(placeAt(room, spot)) },
     step(delta: number) {
       if (view === 'simple' || tracking) setRoom(stepRoom(room, delta))
       return room

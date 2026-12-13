@@ -2,6 +2,7 @@ import {
   CompanionError, MAX_COMPANION_INPUT,
   type CompanionChange, type CompanionClient, type CompanionErrorCode, type CompanionState,
 } from './client'
+import type { SpotId } from '../realspace/room'
 
 export type CompanionStatus = 'disconnected' | 'connecting' | 'online' | 'offline' | 'unauthorized'
 export type CompanionSnapshot = {
@@ -133,7 +134,7 @@ export function createCompanionSession(client: CompanionClient, options: Session
     let delay = 1000
     while (!signal.aborted) {
       try {
-        await request(signal, () => client.state(signal, snapshot.state?.version), true)
+        await request(signal, () => client.state(signal, snapshot.state ?? undefined), true)
         delay = 1000
       } catch {
         if (signal.aborted) break
@@ -212,6 +213,12 @@ export function createCompanionSession(client: CompanionClient, options: Session
     },
     start,
     stop,
+    goTo(spot: SpotId): Promise<CompanionActionResult> {
+      return run(async (state, signal) => {
+        if (state.spot === spot) return
+        await sendWithRetry({ path: '/spot', body: { version: state.version, spot } }, signal)
+      })
+    },
     prepare(memo: string): Promise<CompanionActionResult> {
       if (!validCompanionInput(memo)) return Promise.resolve({ ok: false, code: 'invalid_request' })
       return run(async (state, signal) => {

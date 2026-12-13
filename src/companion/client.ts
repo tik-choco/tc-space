@@ -1,3 +1,5 @@
+import type { SpotId } from '../realspace/room'
+
 export const DEFAULT_COMPANION_ADDRESS = 'http://127.0.0.1:6478'
 export const MAX_COMPANION_INPUT = 4000
 
@@ -34,6 +36,8 @@ export type CompanionState = {
   companion: Device
   you: Device
   control: { holder: Device | null, yours: boolean, until_ms: number | null }
+  /** Absent on daemons that do not share the place; each browser keeps its own then. */
+  spot?: SpotId
   link: { mode: 'live' | 'request_only', reason: string }
   errand: Errand | null
   envelope: Envelope | null
@@ -161,6 +165,7 @@ export function parseCompanionState(value: unknown): CompanionState {
   return {
     api: 1, version: number(data.version), companion: device(data.companion), you: device(data.you),
     control: { holder: nullable(control.holder, device), yours: boolean(control.yours), until_ms: nullable(control.until_ms, number) },
+    ...(data.spot !== undefined && { spot: oneOf<SpotId>(data.spot, ['seat', 'lamp']) }),
     link: { mode: oneOf(link.mode, ['live', 'request_only']), reason: string(link.reason) },
     errand: nullable(data.errand, errand), envelope: nullable(data.envelope, envelope),
     conversation: Array.from(data.conversation, turn),
@@ -169,13 +174,14 @@ export function parseCompanionState(value: unknown): CompanionState {
 
 export type CompanionChange =
   | { path: '/control', body: { action: 'take', force: boolean } }
+  | { path: '/spot', body: { version: number, spot: SpotId } }
   | { path: '/errand', body: { version: number, memo: string } }
   | { path: '/errand/confirm', body: { version: number, id: string, digest: string } }
   | { path: '/errand/cancel' | '/envelope/open', body: { version: number, id: string } }
   | { path: '/conversation', body: { version: number, id: string, text: string } }
 
 export interface CompanionClient {
-  state(signal: AbortSignal, after?: number): Promise<CompanionState>
+  state(signal: AbortSignal, shown?: CompanionState): Promise<CompanionState>
   change(change: CompanionChange, signal: AbortSignal): Promise<CompanionState>
   release(): Promise<void>
 }
@@ -268,9 +274,10 @@ export function createCompanionClient(address: string, token: string, options: C
   }
 
   return {
-    state: (signal, after) => after === undefined
+    state: (signal, shown) => !shown
       ? request('/state', signal)
-      : request(`/state?after=${after}&wait=10`, signal, undefined, { poll: true }),
+      : request(// The daemons that know `spot` also accept `link`; older ones refuse it.
+        `/state?after=${shown.version}&wait=10${shown.spot ? `&link=${shown.link.mode}` : ''}`, signal, undefined, { poll: true }),
     change: ({ path, body }, signal) => request(path, signal, body),
     async release() {
       await request('/control', undefined, { action: 'release' }, { keepalive: true })

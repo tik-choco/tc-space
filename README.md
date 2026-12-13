@@ -94,15 +94,19 @@ a memo, close the page, and find the envelope later, in any paired browser. Code
 1. On the MISTL machine, create an OpenClaw VM and a companion, then run
    `mistl companion pair ID --device NAME` once for each browser.
 2. Add this page's origin (for example `http://localhost:4173`) to
-   `ai.api_allowed_origins`.
+   `companion.allowed_origins` (`ai.api_allowed_origins` on a MISTL without that setting).
 3. Open real-space mode → **Errands**, then enter the address (default
    `http://127.0.0.1:6478`) and that browser's device token.
 
 - A memo is sent only after you confirm its preview. Nothing in the envelope or the
   conversation is made up here: without a live VM the panel says "request only".
-- **The resident's position and appearance are stored per browser and are not shared**:
-  the Companion API has no place for them. Moving the resident in one browser does not
-  move it in another. Camera, position and voice are never sent to MISTL or the VM.
+- While connected, the resident's place (`seat` or `lamp`) is the daemon's: choose it in
+  one browser and it is the same in every paired one. Only that name is shared, and the
+  VM and the Board never get it. Coordinates, a stop on the way, appearance, camera and
+  voice stay in the browser.
+- Without a connection, or with a daemon that does not report `spot`, the place is kept
+  per browser as before. Moves made while the daemon is unreachable are local too, and
+  its place wins when it is back.
 - Only the address and the token are saved here (`tc-vrsns2:companion-v1`); the memo,
   envelope and conversation always come from the daemon. Disconnecting deletes the token.
 - `npm run test:e2e:companion` runs the flow in two separate browsers against a real

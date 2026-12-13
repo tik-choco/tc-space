@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRoomState, goTo, loadRoomState, ROOM_STORAGE_KEY, saveRoomState, SPOTS, stepRoom, waitHere } from './room'
+import { createRoomState, goTo, loadRoomState, placeAt, ROOM_STORAGE_KEY, saveRoomState, SPOTS, stepRoom, waitHere } from './room'
 
 describe('room', () => {
   it('walks at character scale and arrives exactly at each spot', () => {
@@ -13,6 +13,11 @@ describe('room', () => {
     room = goTo(room, 'seat')
     for (let i = 0; i < 40; i += 1) room = stepRoom(room, 0.1)
     expect(room).toEqual(createRoomState())
+  })
+
+  it('puts the resident at a shared place at once, also in the middle of a walk', () => {
+    const walking = stepRoom(goTo(createRoomState('mochi'), 'lamp'), 0.1)
+    expect(placeAt(walking, 'seat')).toEqual(createRoomState('mochi'))
   })
 
   it('clamps large steps and stops at the current coordinates', () => {

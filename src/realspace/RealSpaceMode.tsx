@@ -1,6 +1,7 @@
 import { Clock3, Mail } from 'lucide-preact'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CompanionPanel } from '../companion/CompanionPanel'
+import type { CompanionActionResult } from '../companion/session'
 import { useCompanion } from '../companion/useCompanion'
 import { useTranslation } from '../i18n'
 import { listTownCharacters, subscribeTownCharacters } from '../interop/townCharacters'
@@ -8,6 +9,7 @@ import { CameraSession, type CameraError } from './camera'
 import { RealSpaceView, type RealSpaceReadout } from './RealSpaceView'
 import { createResidentController, type ResidentCommand, type ResidentPort } from './residentPort'
 import { createRoomState, DEFAULT_RESIDENT_ID, loadRoomState, saveRoomState } from './room'
+import type { SpotId } from './room'
 import type { TrackingStatus } from './tracking'
 import './realSpace.css'
 
@@ -183,7 +185,39 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const sharedSpot = companionState?.spot
+  const companionOnline = companion.snapshot.status === 'online'
+  const sharing = companionOnline && sharedSpot !== undefined
+  const placed = useRef(false)
+  const [moveError, setMoveError] = useState<{ spot: SpotId; result: Extract<CompanionActionResult, { ok: false }> } | null>(null)
+
+  // The daemon's place wins over the saved one. It is only followed here, never
+  // sent back: only the user's choice in moveTo is.
+  useLayoutEffect(() => {
+    if (!sharedSpot) {
+      placed.current = false
+      setMoveError(null)
+    } else if (companionOnline) {
+      // Nothing walks while no view is open.
+      if (placed.current && controller.port.snapshot().view !== 'idle') controller.port.dispatch({ v: 1, type: 'goto', spot: sharedSpot })
+      else controller.place(sharedSpot)
+      placed.current = true
+    }
+  }, [sharedSpot, companionOnline])
+
   const command = (value: ResidentCommand) => controller.port.dispatch(value)
+  const moveTo = async (spot: SpotId, force = false) => {
+    const { session } = companion
+    if (!sharing || !session) {
+      command({ v: 1, type: 'goto', spot })
+      return
+    }
+    setMoveError(null)
+    let result = force ? await session.takeOver() : null
+    if (!result || result.ok) result = await session.goTo(spot)
+    if (result?.ok) command({ v: 1, type: 'goto', spot })
+    else if (result) setMoveError({ spot, result })
+  }
   const note = avatarNote ?? (selected && !checksum ? 'missing' : null)
   const close = () => {
     stop()
@@ -246,6 +280,10 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
           <div class="rs-status-panel">
             <div role="status" data-testid="rs-status">
               <p>{t(requesting ? 'realSpace.requesting' : snapshot.view === 'ar' ? `realSpace.${tracking}` : `realSpace.reason.${reason}`)}</p>
+              {moveError && <p data-testid="rs-move-error">
+                {t(`companion.error.${moveError.result.code}`).replace('{origin}', () => window.location.origin)}
+                {moveError.result.holder && ` (${moveError.result.holder})`}
+              </p>}
               {note && <p>{t(`realSpace.avatar.${note}`)}</p>}
             </div>
             <div class="rs-status-buttons">
@@ -254,14 +292,20 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
                   {t('realSpace.retry')}
                 </button>
               )}
+              {moveError?.result.code === 'control_held' && (
+                <button type="button" class="btn btn-ghost" data-testid="rs-move-takeover" disabled={companion.snapshot.busy}
+                  onClick={() => void moveTo(moveError.spot, true)}>{t('realSpace.takeOverAndMove')}</button>
+              )}
               {entry}
             </div>
           </div>
           <div class="rs-actions">
             <button type="button" class="btn btn-ghost" data-testid="rs-seat" aria-pressed={(snapshot.target ?? snapshot.spot) === 'seat'}
-              onClick={() => command({ v: 1, type: 'goto', spot: 'seat' })}>{t('realSpace.seat')}</button>
+              disabled={sharing && companion.snapshot.busy}
+              onClick={() => void moveTo('seat')}>{t('realSpace.seat')}</button>
             <button type="button" class="btn btn-ghost" data-testid="rs-lamp" aria-pressed={(snapshot.target ?? snapshot.spot) === 'lamp'}
-              onClick={() => command({ v: 1, type: 'goto', spot: 'lamp' })}>{t('realSpace.lamp')}</button>
+              disabled={sharing && companion.snapshot.busy}
+              onClick={() => void moveTo('lamp')}>{t('realSpace.lamp')}</button>
             <button type="button" class="btn btn-ghost" data-testid="rs-wait" onClick={() => command({ v: 1, type: 'wait' })}>{t('realSpace.wait')}</button>
             <button type="button" class="btn btn-ghost" data-testid="rs-close" onClick={close}>{t('common.close')}</button>
           </div>

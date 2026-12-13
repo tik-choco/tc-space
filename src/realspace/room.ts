@@ -34,6 +34,11 @@ export function goTo(state: RoomState, target: SpotId): RoomState {
   return { ...state, status: 'walking', spot: null, target }
 }
 
+export function placeAt(state: RoomState, spot: SpotId): RoomState {
+  const { x, z } = SPOTS[spot]
+  return { ...state, x, z, status: 'waiting', spot, target: null }
+}
+
 export function waitHere(state: RoomState): RoomState {
   return state.status === 'waiting' ? state : { ...state, status: 'waiting', target: null }
 }

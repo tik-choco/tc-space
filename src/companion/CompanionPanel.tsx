@@ -173,7 +173,7 @@ export function CompanionPanel({ id, dialog, onClose, companion }: Props) {
             <p class="cp-dim">{t('companion.unpair')}</p>
           </div>}
         </div>
-        <footer class="cp-footer" data-testid="cp-position-note">{t('companion.positionNote')}</footer>
+        <footer class="cp-footer" data-testid="cp-position-note">{t(state?.spot && status === 'online' ? 'companion.spotNote' : 'companion.positionNote')}</footer>
       </div>
     </dialog>
   )

@@ -1,7 +1,8 @@
 // Hands one fictional memo to a REAL MISTL companion (daemon + OpenClaw VM)
 // through the UI, closes every screen, and reopens it in two browsers that share
-// nothing. No answer is simulated. Set the companion up first (README, "MISTL
-// Companion") with http://127.0.0.1:4179 in ai.api_allowed_origins, run
+// nothing. The resident's place (seat / lamp) has to be the same in both.
+// No answer is simulated. Set the companion up first (README, "MISTL
+// Companion") with http://127.0.0.1:4179 in companion.allowed_origins, run
 // `npm run build`, and use a companion whose last envelope is opened.
 //
 //   COMPANION_ADDRESS=http://127.0.0.1:6478 COMPANION_TOKEN_A=… COMPANION_TOKEN_B=… \
@@ -88,10 +89,13 @@ const open = async (...args) => {
 try {
   for (let i = 0; i < 50 && !await fetch(BASE).then((r) => r.ok, () => false); i += 1) await sleep(200)
 
+  // An interrupted run leaves control with its device for up to a minute.
+  while ((await api(TOKEN_A)).control.holder) await sleep(2000)
   let a = await open('a', desktop)
   await pair(a, TOKEN_A)
   const before = await api(TOKEN_A)
-  log(`A paired with ${before.companion.name}, link ${before.link.mode}`)
+  assert.ok(before.spot, 'this daemon does not share the place yet')
+  log(`A paired with ${before.companion.name}, link ${before.link.mode}, place ${before.spot}`)
   await a.page.getByTestId('cp-memo').fill(MEMO)
   await a.page.getByTestId('cp-prepare').click()
   await a.page.getByTestId('cp-preview').waitFor()
@@ -106,6 +110,7 @@ try {
   await a.page.getByTestId('cp-close').click()
   await a.page.getByTestId('rs-lamp').click()
   await a.page.waitForFunction(() => window.__tcRealSpace.port.snapshot().spot === 'lamp', null, { timeout: 8000 })
+  assert.equal((await api(TOKEN_A)).spot, 'lamp')
   await a.context.close()
   log('A moved the resident to the lamp; its browser is closed')
 
@@ -125,6 +130,10 @@ try {
   await a.page.getByTestId('cp-open').click()
   const b = await open('b', phone)
   await pair(b, TOKEN_B)
+  assert.deepEqual(await position(b.page), { spot: 'lamp', x: 1.1, z: -0.1 })
+  assert.deepEqual(await position(a.page), await position(b.page))
+  assert.match(await b.page.getByTestId('cp-position-note').innerText(), /ペアリングした端末で共有/)
+  log('ok - B, which never moved the resident, shows it beside the lamp like A')
   const [inA, inB] = [await envelope(a.page), await envelope(b.page)]
   assert.deepEqual(inA, { count: 1, id, opened: 'false' })
   assert.deepEqual(inB, inA)
@@ -155,9 +164,14 @@ try {
   log('ok - opened once in B, opened in A too, also after a reload')
 
   if (state.link.mode === 'live') {
+    const turns = await b.page.getByTestId('cp-turn').count()
     await b.page.getByTestId('cp-say-input').fill('こんにちは。短く返事をしてください。')
     await b.page.getByTestId('cp-say').click()
-    await b.page.locator('[data-testid="cp-turn"][data-state="done"]').last().waitFor({ timeout: 10 * 60_000 })
+    await b.page.waitForFunction((n) => {
+      const all = document.querySelectorAll('[data-testid="cp-turn"]')
+      return all.length > n && ['done', 'failed'].includes(all[all.length - 1].dataset.state)
+    }, turns, { timeout: 10 * 60_000 })
+    assert.equal(await b.page.getByTestId('cp-turn').last().getAttribute('data-state'), 'done')
     const last = (page) => page.getByTestId('cp-turn').last().evaluate((turn) => [turn.dataset.turnId, turn.textContent])
     await a.page.waitForFunction((n) => document.querySelectorAll('[data-testid="cp-turn"][data-state="done"]').length === n,
       await b.page.locator('[data-testid="cp-turn"][data-state="done"]').count(), { timeout: 15_000 })
@@ -165,13 +179,25 @@ try {
     log('ok - one message from B was answered by the VM and is the same in A')
   } else log('SKIPPED - conversation: the VM is not live')
 
-  const [posA, posB] = [await position(a.page), await position(b.page)]
-  assert.equal(posA.spot, 'lamp', 'A lost its own position')
-  assert.equal(posB.spot, 'seat')
-  log(`position - A ${JSON.stringify(posA)}, B ${JSON.stringify(posB)}: kept per browser, NOT shared`)
-  assert.match(await b.page.getByTestId('cp-position-note').innerText(), /このブラウザーだけ/)
+  for (const { page } of [a, b]) await page.getByTestId('cp-close').click({ timeout: 1000 }).catch(() => {})
+  await b.page.getByTestId('rs-seat').click()
+  const takeAndMove = b.page.getByTestId('rs-move-takeover')
+  const at = (page, spot) => page.waitForFunction((s) => window.__tcRealSpace.port.snapshot().spot === s, spot, { timeout: 15_000 })
+  await Promise.race([at(b.page, 'seat'), takeAndMove.waitFor().then(() => takeAndMove.click()).catch(() => {})])
+  await Promise.all([at(a.page, 'seat'), at(b.page, 'seat')])
+  assert.deepEqual(await position(a.page), await position(b.page))
+  log('ok - B sent the resident back to the seat and the open page A, still on its start card, followed')
+  await a.page.getByTestId('rs-start-simple').click()
+  await a.page.waitForFunction(() => window.__tcRealSpace.view.composited)
+  await a.page.waitForTimeout(500)
+  await b.page.getByTestId('rs-lamp').click()
+  await a.page.waitForFunction(() => window.__tcRealSpace.port.snapshot().status === 'walking', null, { timeout: 10_000 })
+  await Promise.all([at(a.page, 'lamp'), at(b.page, 'lamp')])
+  await shot(a.page, '5-a-followed')
+  assert.deepEqual(await position(a.page), await position(b.page))
+  log('ok - A walked to the lamp when B chose it')
 
-  const allowed = new Set(['action', 'force', 'version', 'memo', 'id', 'digest', 'text'])
+  const allowed = new Set(['action', 'force', 'version', 'memo', 'id', 'digest', 'text', 'spot'])
   for (const { url, body } of sent) {
     assert.ok(url.startsWith(`${ADDRESS}/companion/v1/`), `unexpected request to ${new URL(url).origin}`)
     assert.ok(!url.includes('mcd_'), 'token in a URL')
@@ -179,7 +205,7 @@ try {
   }
   assert.deepEqual(sockets, [])
   assert.deepEqual(errors, [])
-  log(`ok - ${sent.length} requests, only to the Companion API, without position, camera or voice fields`)
+  log(`ok - ${sent.length} requests, only to the Companion API, with no field but the name of the place`)
   console.log(`PASS (real VM). Screenshots: ${SHOTS}`)
 } catch (error) {
   console.error(error)

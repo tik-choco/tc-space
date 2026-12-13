@@ -55,9 +55,9 @@ npm run dev
 リアル空間モードの「預けもの」から、[MISTL の Companion API](https://github.com/tik-choco/mistl/blob/develop/docs/companion.md) に接続できます。メモを預けて画面を閉じても、後で開けば封筒が届いています。ペアリングした別のブラウザーからも、同じ封筒が見えます。
 
 1. MISTL 側で OpenClaw の VM と companion を用意し、ブラウザーごとに `mistl companion pair ID --device 名前` を実行します。
-2. このページのオリジン（例: `http://localhost:4173`）を `ai.api_allowed_origins` に追加します。
+2. このページのオリジン（例: `http://localhost:4173`）を `companion.allowed_origins` に追加します（この設定がない版の MISTL では `ai.api_allowed_origins`）。
 3. 「預けもの」を開き、アドレス（既定は `http://127.0.0.1:6478`）と端末トークンを入力します。
 
-**住人の位置と見た目はブラウザーごとに保存され、ほかの端末とは共有されません。** Companion API に位置の項目がないためです。カメラ・位置・音声は MISTL にも VM にも送りません。詳細は[英語版の説明](README.md#mistl-companion)を参照してください。
+接続中は、住人の居場所（いつもの席・ランプのそば）をペアリングした端末で共有します。MISTL が保存するのは場所の名前だけで、VM や Board には渡しません。座標・見た目・カメラ・音声はブラウザーの外に送りません。未接続のときと、居場所の共有に対応していない MISTL では、これまでどおりブラウザーごとに保存します。MISTL に届かない間の移動もそのブラウザーだけのもので、つながり直すと MISTL の居場所に戻ります。詳細は[英語版の説明](README.md#mistl-companion)を参照してください。
 
 詳細は英語版の[ネットワーク](README.md#networking)、[Web Storage のキー](README.md#web-storage-keys)、[ライセンス](README.md#license)を参照してください。

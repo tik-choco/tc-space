@@ -82,6 +82,9 @@ function fakeDaemon(start = initialState()) {
     if (path === '/conversation' && state.conversation.some(({ id }) => id === body?.id)) return sendState()
     if (body?.version !== state.version) return error('version_conflict')
     switch (path) {
+      case '/spot':
+        update({ spot: body.spot as 'seat' | 'lamp' })
+        break
       case '/errand':
         update({ errand: { ...draft, memo: String(body.memo) } })
         break
@@ -166,7 +169,7 @@ describe('Companion client', () => {
     const client = createCompanionClient('https://example.com/prefix/', token, { fetch })
     const signal = new AbortController().signal
     const get = client.state(signal).catch((error) => error.code)
-    const poll = client.state(signal, 12).catch((error) => error.code)
+    const poll = client.state(signal, initialState()).catch((error) => error.code)
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       'https://example.com/prefix/companion/v1/state',
       'https://example.com/prefix/companion/v1/state?after=12&wait=10',
@@ -271,6 +274,40 @@ describe('Companion session', () => {
       ['/control', { action: 'take', force: false }], ['/errand', { version: 14, memo: 'Memo' }],
     ])
     session.stop()
+  })
+
+  it('shares only the name of the place, never sends a place it received, and leaves older daemons alone', async () => {
+    vi.useFakeTimers()
+    const daemon = fakeDaemon(initialState({ spot: 'seat' }))
+    const { session, posts, calls } = daemon
+    session.start()
+    await flush()
+    expect(calls.at(-1)?.query).toBe('?after=12&wait=10&link=live')
+    expect(await session.goTo('lamp')).toEqual({ ok: true })
+    expect(posts()).toEqual([
+      ['/control', { action: 'take', force: false }],
+      ['/spot', { version: 13, spot: 'lamp' }],
+    ])
+    expect(session.snapshot().state?.spot).toBe('lamp')
+    expect(await session.goTo('lamp')).toEqual({ ok: true })
+    expect(posts().filter(([path]) => path === '/spot')).toHaveLength(1)
+
+    daemon.update({ spot: 'seat', control: { holder: other, yours: false, until_ms: 1 } })
+    daemon.respond()
+    await flush()
+    expect(session.snapshot().state?.spot).toBe('seat')
+    expect(posts().filter(([path]) => path === '/spot')).toHaveLength(1)
+    expect(await session.goTo('lamp')).toEqual({ ok: false, code: 'control_held', holder: other.name })
+    expect(session.snapshot().state?.spot).toBe('seat')
+    session.stop()
+
+    const older = fakeDaemon()
+    older.session.start()
+    await flush()
+    expect(older.session.snapshot().state).not.toHaveProperty('spot')
+    expect(older.calls.at(-1)?.query).toBe('?after=12&wait=10')
+    older.session.stop()
+    expect(() => parseCompanionState({ ...initialState(), spot: 'window' })).toThrow()
   })
 
   it('stops on a 401 and preserves the previous state as stale', async () => {
