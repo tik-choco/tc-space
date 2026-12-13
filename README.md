@@ -54,6 +54,36 @@ The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mi
 
 Branches: `main` (release) / `develop` (work).
 
+## Real-space mode (tabletop AR)
+
+One resident lives on your desk, positioned relative to a printed marker. Open it
+from the join form or directly with `?mode=real-space`. Code: `src/realspace/`.
+
+1. Run `npm ci && npm run build && npm run preview`, then open
+   `http://localhost:4173/?mode=real-space`.
+2. Open the marker from the start card, print it at 100% (the black square is 80 mm
+   wide) and lay it flat with the arrow pointing toward you.
+3. Start the camera and send the resident to the usual seat or the lamp. Hide the
+   marker and the overlay disappears; show it again and the resident is where it was.
+4. Refuse the camera, or choose 3D, to see the same resident without AR.
+
+Browsers only allow the camera over HTTPS or on `localhost`. To try an Android
+phone, forward port 4173 over USB (`chrome://inspect` → Port forwarding) and open
+the `localhost` URL on the phone. An iPhone needs an HTTPS host.
+
+- The resident is a tc-town character whose VRM is already in this browser's shared
+  library, or a built-in stand-in. Nothing is fetched over P2P.
+- The normal app is not running in this mode: no room, discovery, microphone, or
+  sending of video. Closing the mode stops the camera and does not rejoin a room.
+- The marker defines the coordinates (1 unit = 10 cm at the printed size). The field
+  of view is assumed to be 62° along the long side of the image, so the overlay may
+  be slightly off on cameras that differ.
+- External brains connect through `src/realspace/residentPort.ts` only: the commands
+  are `goto` (`seat` / `lamp`) and `wait`, and snapshots carry no camera data. No
+  transport is attached yet. With `?mode=real-space&debug` you can try it in the
+  console: `__tcRealSpace.port.dispatch({ v: 1, type: 'goto', spot: 'lamp' })`.
+- `npm run test:e2e:realspace` checks a production build with a simulated camera.
+
 ## Networking
 
 - Signaling: mistlib Nostr mode with an app-specific invite namespace; the relay
@@ -82,6 +112,7 @@ Branches: `main` (release) / `develop` (work).
 - Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`, `tc-shared-did-identity-cid-v1`
 - Read-only foreign localStorage: `tc-storage-snapshot-v1`
 - App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room), `tc-vrsns2-did-identity-v1`
+- App-local localStorage for real-space mode: `tc-vrsns2:real-space-v1` (resident ID and position)
 - App-local **sessionStorage**: `tc-vrsns2:node-id` — per-tab on purpose; a
   localStorage node id would be shared by every tab of the origin, and two
   tabs with the same id drop each other's messages as "self"
@@ -103,5 +134,6 @@ VRM meta license information).
 
 - [three.js](https://github.com/mrdoob/three.js) — MIT License
 - [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) — MIT License
+- [js-aruco2](https://github.com/damianofalcioni/js-aruco2) — MIT License
 - [preact](https://github.com/preactjs/preact) — MIT License
 - [lucide](https://github.com/lucide-icons/lucide) — ISC License

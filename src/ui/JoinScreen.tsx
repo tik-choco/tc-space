@@ -24,6 +24,7 @@ type Props = {
   onRetryResume?: () => void
   hidden?: boolean
   onPreview?: () => void
+  onOpenRealSpace?: () => void
 }
 
 // Same pattern as ObjectsPanel's ERROR_KEYS: a classified failure always maps
@@ -40,7 +41,7 @@ const MANUAL_ERROR_KEYS: Record<JoinErrorCode, TranslationKey> = {
   renderer: 'join.manualRenderer',
 }
 
-export function JoinScreen({ busy, error, errorCode, joinFailed, initialProfile, initialRoomId, inviteRoomId, discoveredRooms, onJoin, onRetryResume, hidden, onPreview }: Props) {
+export function JoinScreen({ busy, error, errorCode, joinFailed, initialProfile, initialRoomId, inviteRoomId, discoveredRooms, onJoin, onRetryResume, hidden, onPreview, onOpenRealSpace }: Props) {
   const { t } = useTranslation()
   const [roomInput, setRoomInput] = useState(initialRoomId)
   const [name, setName] = useState(initialProfile.name)
@@ -105,6 +106,11 @@ export function JoinScreen({ busy, error, errorCode, joinFailed, initialProfile,
         {onPreview && (
           <button type="button" class="btn btn-ghost" disabled={busy} ref={previewButton} onClick={onPreview}>
             {t('preview.open')}
+          </button>
+        )}
+        {onOpenRealSpace && (
+          <button type="button" class="btn btn-ghost" disabled={busy} onClick={onOpenRealSpace}>
+            {t('realSpace.open')}
           </button>
         )}
 

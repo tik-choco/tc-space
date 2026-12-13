@@ -37,4 +37,17 @@ npm run dev
 
 `.env` の作成は任意です。エンジンをローカルで開発する場合は `MISTLIB_LOCAL` を設定します。エンジンと JavaScript ラッパーは npm の `@tik-choco/mistlib` と `@tik-choco/mistlib-web` から取得します。リリース用ブランチは `main`、開発用ブランチは `develop` です。
 
+## リアル空間モード（机上AR）
+
+印刷したマーカーを基準に、机の上に住人を一人表示します。参加フォームのボタンか `?mode=real-space` から開きます。
+
+1. `npm ci && npm run build && npm run preview` を実行し、`http://localhost:4173/?mode=real-space` を開きます。
+2. 開始画面からマーカーを開いて 100% の大きさで印刷し（黒い四角の幅は 80 mm）、矢印を手前に向けて机に平らに置きます。
+3. 「カメラで始める」を押し、「いつもの席」「ランプのそば」へ移動させます。マーカーを隠すと表示が消え、もう一度映すと同じ場所に戻ります。
+4. カメラを拒否するか「カメラを使わず3Dで見る」を選ぶと、同じ住人を 3D で表示します。
+
+カメラは HTTPS か `localhost` でしか使えません。Android では、PC の `chrome://inspect` の Port forwarding で 4173 番を転送し、スマホで `localhost` の URL を開きます。iPhone では HTTPS の配信先が必要です。
+
+このモードでは通常のルームやマイクは動作せず、映像も送信しません。閉じると撮影を終了します。`npm run test:e2e:realspace` は模擬カメラによる確認です。座標、画角の前提、外部との接続部は[英語版の説明](README.md#real-space-mode-tabletop-ar)を参照してください。
+
 詳細は英語版の[ネットワーク](README.md#networking)、[Web Storage のキー](README.md#web-storage-keys)、[ライセンス](README.md#license)を参照してください。

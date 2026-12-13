@@ -71,6 +71,12 @@ export class NameTag extends CanvasSprite {
   private color = '#ffffff'
   private credit = ''
   creditHeight = 0
+  private readonly labelHeight: number
+
+  constructor(labelHeight = 0.22) {
+    super()
+    this.labelHeight = labelHeight
+  }
 
   setLabel(name: string, color: string, credit = ''): void {
     if (name === this.name && color === this.color && credit === this.credit) return
@@ -115,8 +121,8 @@ export class NameTag extends CanvasSprite {
     }
 
     this.sprite.center.y = 42 / height
-    this.creditHeight = creditHeight * 0.22 / 84
-    this.commit(0.22 + this.creditHeight)
+    this.creditHeight = creditHeight * this.labelHeight / 84
+    this.commit(this.labelHeight + this.creditHeight)
   }
 }
 

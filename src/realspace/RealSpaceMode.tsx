@@ -1,0 +1,247 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useTranslation } from '../i18n'
+import { listTownCharacters, subscribeTownCharacters } from '../interop/townCharacters'
+import { CameraSession, type CameraError } from './camera'
+import { RealSpaceView, type RealSpaceReadout } from './RealSpaceView'
+import { createResidentController, type ResidentCommand, type ResidentPort } from './residentPort'
+import { createRoomState, DEFAULT_RESIDENT_ID, loadRoomState, saveRoomState } from './room'
+import type { TrackingStatus } from './tracking'
+import './realSpace.css'
+
+type FallbackReason = CameraError | 'ended' | 'hidden' | 'chosen'
+type AvatarNote = 'missing' | 'usage' | 'invalid' | null
+
+declare global {
+  interface Window {
+    __tcRealSpace?: { port: ResidentPort; view: RealSpaceReadout }
+  }
+}
+
+function roomStorage(): Storage | undefined {
+  try {
+    return window.localStorage
+  } catch {
+    return undefined
+  }
+}
+
+export function RealSpaceMode({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation()
+  const [controller] = useState(() => createResidentController(loadRoomState(roomStorage()) ?? createRoomState()))
+  const [snapshot, setSnapshot] = useState(() => controller.port.snapshot())
+  const [characters, setCharacters] = useState(listTownCharacters)
+  const [camera] = useState(() => new CameraSession())
+  const [requesting, setRequesting] = useState(false)
+  const [tracking, setTracking] = useState<TrackingStatus>('searching')
+  const [reason, setReason] = useState<FallbackReason>('chosen')
+  const [avatarNote, setAvatarNote] = useState<AvatarNote>(null)
+  const [rendererFailed, setRendererFailed] = useState(false)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const video = useRef<HTMLVideoElement>(null)
+  const renderView = useRef<RealSpaceView | null>(null)
+  const request = useRef({ generation: 0, pending: false, video: null as HTMLVideoElement | null })
+  const selected = characters.find(({ id }) => id === snapshot.residentId) ?? characters[0]
+  const residentId = selected?.id ?? DEFAULT_RESIDENT_ID
+  const residentName = selected?.name ?? t('realSpace.defaultResident')
+  const checksum = selected?.vrmChecksum
+
+  const save = () => saveRoomState(controller.room, roomStorage())
+
+  const detachCamera = () => {
+    const active = request.current
+    active.generation += 1
+    active.pending = false
+    camera.stop()
+    const attachedVideo = active.video
+    active.video = null
+    if (attachedVideo) attachedVideo.srcObject = null
+  }
+
+  const stop = () => {
+    detachCamera()
+    renderView.current?.dispose()
+    renderView.current = null
+    save()
+  }
+
+  const showSimple = (why: FallbackReason) => {
+    detachCamera()
+    renderView.current?.setView('simple')
+    setRequesting(false)
+    setReason(why)
+  }
+
+  const showRendererError = () => {
+    stop()
+    controller.setView('idle')
+    setRequesting(false)
+    setRendererFailed(true)
+  }
+
+  useLayoutEffect(() => {
+    const unsubscribeCharacters = subscribeTownCharacters(setCharacters)
+    const unsubscribePort = controller.port.subscribe((next) => {
+      setSnapshot(next)
+      save()
+    })
+    setCharacters(listTownCharacters())
+    camera.onEnded = () => showSimple('ended')
+
+    const hide = () => {
+      if (request.current.pending || request.current.video) showSimple('hidden')
+      save()
+    }
+    const onVisibilityChange = () => { if (document.hidden) hide() }
+    window.addEventListener('pagehide', hide)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    const debug = new URLSearchParams(location.search).has('debug') ? {
+      port: controller.port,
+      view: {
+        get residentPosition() { return renderView.current?.readout().residentPosition ?? null },
+        get cameraPosition() { return renderView.current?.readout().cameraPosition ?? null },
+        get composited() { return renderView.current?.readout().composited ?? false },
+        get residentUuid() { return renderView.current?.readout().residentUuid ?? null },
+      },
+    } : null
+    if (debug) window.__tcRealSpace = debug
+
+    return () => {
+      unsubscribeCharacters()
+      unsubscribePort()
+      camera.onEnded = undefined
+      window.removeEventListener('pagehide', hide)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      if (window.__tcRealSpace === debug) delete window.__tcRealSpace
+      stop()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    controller.selectResident(residentId)
+    renderView.current?.setResident({ id: residentId, name: residentName, vrmChecksum: checksum })
+  }, [residentId, residentName, checksum])
+
+  const ensureView = () => {
+    if (renderView.current) return true
+    if (!canvas.current || !video.current) return false
+    try {
+      renderView.current = new RealSpaceView(canvas.current, video.current, controller, {
+        tracking: setTracking,
+        avatar: setAvatarNote,
+        cameraFailed: () => showSimple('failed'),
+        rendererFailed: showRendererError,
+      })
+      renderView.current.setResident({ id: residentId, name: residentName, vrmChecksum: checksum })
+      return true
+    } catch {
+      showRendererError()
+      return false
+    }
+  }
+
+  const startCamera = async () => {
+    const active = request.current
+    const element = video.current
+    if (active.pending || !element || !ensureView()) return
+    if (document.hidden) {
+      showSimple('hidden')
+      return
+    }
+
+    const generation = ++active.generation
+    active.pending = true
+    setRequesting(true)
+    const result = await camera.start()
+    if (generation !== active.generation) return
+    if (!result.ok) {
+      showSimple(result.error)
+      return
+    }
+    if (document.hidden) {
+      showSimple('hidden')
+      return
+    }
+
+    active.pending = false
+    active.video = element
+    try {
+      element.srcObject = result.stream
+      renderView.current?.setView('ar')
+      setRequesting(false)
+      await element.play()
+    } catch {
+      if (generation === active.generation) showSimple('failed')
+    }
+  }
+
+  const command = (value: ResidentCommand) => controller.port.dispatch(value)
+  const note = avatarNote ?? (selected && !checksum ? 'missing' : null)
+  const close = () => {
+    stop()
+    onClose()
+  }
+
+  return (
+    <main class="app-shell real-space" data-view={requesting ? 'requesting' : snapshot.view} data-tracking={snapshot.view === 'ar' ? tracking : 'none'}>
+      <video class="rs-video" ref={video} data-testid="rs-video" playsInline muted autoPlay aria-hidden="true"
+        onError={() => { if (request.current.video) showSimple('failed') }} />
+      <canvas class="rs-canvas" ref={canvas} data-testid="rs-canvas" aria-label={t('realSpace.title')} />
+      {snapshot.view === 'idle' ? (
+        <div class="join-screen">
+          <section class="join-card" aria-labelledby="rs-title">
+            <h1 class="join-title" id="rs-title">{t('realSpace.title')}</h1>
+            {rendererFailed ? <p role="alert">{t('realSpace.webgl')}</p> : (
+              <>
+                <p>{t('realSpace.intro')}</p>
+                <a class="btn btn-ghost" href={`${import.meta.env.BASE_URL}real-space-marker.svg`} target="_blank" rel="noopener noreferrer">
+                  {t('realSpace.marker')}
+                </a>
+                {characters.length > 1 && (
+                  <label class="field">
+                    <span class="field-label">{t('realSpace.resident')}</span>
+                    <select class="rs-select" value={residentId} onChange={(event) => controller.selectResident(event.currentTarget.value)}>
+                      {characters.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {requesting && <p role="status" data-testid="rs-status">{t('realSpace.requesting')}</p>}
+                <button type="button" class="btn btn-primary" data-testid="rs-start-camera" disabled={requesting} onClick={() => void startCamera()}>
+                  {t('realSpace.startCamera')}
+                </button>
+                <button type="button" class="btn btn-ghost" data-testid="rs-start-simple" onClick={() => {
+                  if (ensureView()) showSimple('chosen')
+                }}>
+                  {t('realSpace.startSimple')}
+                </button>
+              </>
+            )}
+            <button type="button" class="btn btn-ghost" data-testid="rs-close" onClick={close}>{t('common.close')}</button>
+          </section>
+        </div>
+      ) : (
+        <>
+          <div class="rs-status-panel">
+            <div role="status" data-testid="rs-status">
+              <p>{t(requesting ? 'realSpace.requesting' : snapshot.view === 'ar' ? `realSpace.${tracking}` : `realSpace.reason.${reason}`)}</p>
+              {note && <p>{t(`realSpace.avatar.${note}`)}</p>}
+            </div>
+            {snapshot.view === 'simple' && (
+              <button type="button" class="btn btn-ghost" data-testid="rs-retry" disabled={requesting} onClick={() => void startCamera()}>
+                {t('realSpace.retry')}
+              </button>
+            )}
+          </div>
+          <div class="rs-actions">
+            <button type="button" class="btn btn-ghost" data-testid="rs-seat" aria-pressed={(snapshot.target ?? snapshot.spot) === 'seat'}
+              onClick={() => command({ v: 1, type: 'goto', spot: 'seat' })}>{t('realSpace.seat')}</button>
+            <button type="button" class="btn btn-ghost" data-testid="rs-lamp" aria-pressed={(snapshot.target ?? snapshot.spot) === 'lamp'}
+              onClick={() => command({ v: 1, type: 'goto', spot: 'lamp' })}>{t('realSpace.lamp')}</button>
+            <button type="button" class="btn btn-ghost" data-testid="rs-wait" onClick={() => command({ v: 1, type: 'wait' })}>{t('realSpace.wait')}</button>
+            <button type="button" class="btn btn-ghost" data-testid="rs-close" onClick={close}>{t('common.close')}</button>
+          </div>
+        </>
+      )}
+    </main>
+  )
+}

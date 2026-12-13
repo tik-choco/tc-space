@@ -1,6 +1,7 @@
 import { isValidElement, toChildArray, type ComponentChildren, type VNode } from 'preact'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './app'
+import { Root } from './Root'
 import { getLocale, setLocale, t } from './i18n'
 import { loadLocalProfile, saveLocalProfile } from './profile/localProfile'
 import type { PlayerProfile } from './shared/types'
@@ -10,6 +11,7 @@ import { GameOverlay } from './ui/GameOverlay'
 import { JoinScreen } from './ui/JoinScreen'
 import { isValidRoomId } from './ui/roomId'
 import { withRoomParam } from './ui/roomUrl'
+import { publishSpaceSnapshot } from './storage/catalog'
 
 const { session, resumeJoin, createWorld } = vi.hoisted(() => {
   const resumeJoin = vi.fn()
@@ -28,11 +30,16 @@ const { session, resumeJoin, createWorld } = vi.hoisted(() => {
 vi.mock('./ui/useSession', () => ({ useSession: () => session }))
 vi.mock('./ui/GameOverlay', () => ({ GameOverlay: () => null }))
 vi.mock('./world/World', () => ({ World: function () { return createWorld() } }))
+vi.mock('./storage/catalog', () => ({ publishSpaceSnapshot: vi.fn() }))
+vi.mock('./lib/mistNode', () => ({ suspendMistNode: vi.fn(() => () => {}) }))
+vi.mock('./realspace/RealSpaceMode', () => ({ RealSpaceMode: () => null }))
 
 const effects: Array<() => void | (() => void)> = []
 const appHooks: unknown[] = []
 const formHooks: unknown[] = []
 const previewHooks: unknown[] = []
+const rootHooks: unknown[] = []
+const realSpaceHooks: unknown[] = []
 let hooks = appHooks
 let hookIndex = 0
 
@@ -83,6 +90,8 @@ afterEach(() => {
   appHooks.length = 0
   formHooks.length = 0
   previewHooks.length = 0
+  rootHooks.length = 0
+  realSpaceHooks.length = 0
   session.phase = 'idle'
   session.roomId = ''
   session.inviteUrl = ''
@@ -104,10 +113,10 @@ function walk(children: ComponentChildren): VNode<Props>[] {
     })
 }
 
-function renderApp() {
+function renderApp(props?: Parameters<typeof App>[0]) {
   hooks = appHooks
   hookIndex = 0
-  const app = walk(App())
+  const app = walk(props ? App(props) : App())
   const join = app.find((node) => node.type === JoinScreen) as
     VNode<Parameters<typeof JoinScreen>[0]> | undefined
   hooks = formHooks
@@ -126,6 +135,60 @@ function initialize(search: string) {
 
 const retryButton = (form: VNode<Props>[], label = t('resume.retry')) =>
   form.find((node) => node.type === 'button' && node.props.children === label)
+
+it('shows the saved room in the join form without resuming when autoResume is disabled', () => {
+  vi.stubGlobal('location', new URL('https://example.test/app/'))
+  const open = vi.fn()
+  const { form } = renderApp({ autoResume: false, onOpenRealSpace: open })
+  expect(resumeJoin).not.toHaveBeenCalled()
+  expect(form.find((node) => node.props.id === 'join-room')?.props.value).toBe(resume.roomId)
+  clickButton(form, t('realSpace.open'))
+  expect(open).toHaveBeenCalledOnce()
+  session.phase = 'joining'
+  expect(retryButton(renderApp({ autoResume: false, onOpenRealSpace: open }).form, t('realSpace.open'))?.props.disabled).toBe(true)
+})
+
+it('opens the lazy mode directly and removes only the real-space parameter on exit', async () => {
+  vi.stubGlobal('location', new URL('https://example.test/app/?mode=real-space&room=resume-room&debug#hash'))
+  const state = { previous: true }
+  const replaceState = vi.fn()
+  vi.stubGlobal('history', { state, replaceState })
+
+  function root() {
+    hooks = rootHooks
+    hookIndex = 0
+    const vnode = Root()
+    for (const effect of effects.splice(0)) effect()
+    return vnode
+  }
+
+  const direct = root()
+  expect(direct.type).not.toBe(App)
+  expect(publishSpaceSnapshot).not.toHaveBeenCalled()
+  const entry = direct.type as (props: typeof direct.props) => ComponentChildren
+  hooks = realSpaceHooks
+  hookIndex = 0
+  const loading = walk(entry(direct.props))
+  expect(loading.find((node) => node.props.role === 'status')?.props.children).toBe(t('common.loading'))
+  const cleanup = effects.splice(0).map((effect) => effect())
+  await vi.dynamicImportSettled()
+
+  hooks = realSpaceHooks
+  hookIndex = 0
+  const loaded = walk(entry(direct.props))[0]
+  expect(loaded.type).toBe((await import('./realspace/RealSpaceMode')).RealSpaceMode)
+  effects.length = 0
+  const close = loaded.props.onClose as () => void
+  close()
+  for (const dispose of cleanup) dispose?.()
+  expect(String(replaceState.mock.calls[0][2])).toBe('https://example.test/app/?room=resume-room&debug#hash')
+  expect(replaceState.mock.calls[0][0]).toBe(state)
+
+  const regular = root()
+  expect(regular.type).toBe(App)
+  expect(regular.props.autoResume).toBe(false)
+  expect(resumeJoin).not.toHaveBeenCalled()
+})
 
 it.each(['success', 'retry'] as const)('starts a room with a friend from a clean profile (%s)', (outcome) => {
   setLocale('en')

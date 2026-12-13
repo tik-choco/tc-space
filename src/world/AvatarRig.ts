@@ -71,7 +71,7 @@ export class AvatarRig {
   }
 
   /** Swap the visual to a loaded VRM, or back to the primitive with `null`. */
-  setVrm(vrm: VRM | null): void {
+  setVrm(vrm: VRM | null, bakedClips = true): void {
     if (this.disposed) {
       if (vrm) disposeVrm(vrm)
       return
@@ -105,7 +105,7 @@ export class AvatarRig {
       this.height = this.measureVrmHeight(vrm)
       this.currentAction = null
       this.playAnim(this.anim, 0)
-      this.upgradeToBakedClips(vrm)
+      if (bakedClips) this.upgradeToBakedClips(vrm)
     } else {
       this.mouthExpressionName = null
       this.flipVrm0 = false
