@@ -29,7 +29,8 @@
     "spike:voice": "node scripts/spike-voice-network.mjs",
     "test:e2e:tcspace": "node scripts/e2e-tcspace.mjs",
     "test:e2e:drop-multi": "node scripts/e2e-drop-multi.mjs",
-    "test:e2e:realspace": "node scripts/e2e-realspace.mjs"
+    "test:e2e:realspace": "node scripts/e2e-realspace.mjs",
+    "test:e2e:companion": "node scripts/e2e-companion.mjs"
   },
   "dependencies": {
     "@mkkellogg/gaussian-splats-3d": "^0.4.7",

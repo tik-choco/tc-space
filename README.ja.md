@@ -50,4 +50,14 @@ npm run dev
 
 このモードでは通常のルームやマイクは動作せず、映像も送信しません。閉じると撮影を終了します。`npm run test:e2e:realspace` は模擬カメラによる確認です。座標、画角の前提、外部との接続部は[英語版の説明](README.md#real-space-mode-tabletop-ar)を参照してください。
 
+### MISTL Companion との接続
+
+リアル空間モードの「預けもの」から、[MISTL の Companion API](https://github.com/tik-choco/mistl/blob/develop/docs/companion.md) に接続できます。メモを預けて画面を閉じても、後で開けば封筒が届いています。ペアリングした別のブラウザーからも、同じ封筒が見えます。
+
+1. MISTL 側で OpenClaw の VM と companion を用意し、ブラウザーごとに `mistl companion pair ID --device 名前` を実行します。
+2. このページのオリジン（例: `http://localhost:4173`）を `ai.api_allowed_origins` に追加します。
+3. 「預けもの」を開き、アドレス（既定は `http://127.0.0.1:6478`）と端末トークンを入力します。
+
+**住人の位置と見た目はブラウザーごとに保存され、ほかの端末とは共有されません。** Companion API に位置の項目がないためです。カメラ・位置・音声は MISTL にも VM にも送りません。詳細は[英語版の説明](README.md#mistl-companion)を参照してください。
+
 詳細は英語版の[ネットワーク](README.md#networking)、[Web Storage のキー](README.md#web-storage-keys)、[ライセンス](README.md#license)を参照してください。

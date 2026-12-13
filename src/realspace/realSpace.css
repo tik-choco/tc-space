@@ -69,6 +69,12 @@
   font-size: 0.875rem;
 }
 
+.rs-status-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
 .rs-actions {
   inset-block-end: calc(var(--sp-3) + var(--sa-b));
   display: grid;

@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Clock3, Mail } from 'lucide-preact'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { CompanionPanel } from '../companion/CompanionPanel'
+import { useCompanion } from '../companion/useCompanion'
 import { useTranslation } from '../i18n'
 import { listTownCharacters, subscribeTownCharacters } from '../interop/townCharacters'
 import { CameraSession, type CameraError } from './camera'
@@ -27,6 +30,10 @@ function roomStorage(): Storage | undefined {
 
 export function RealSpaceMode({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
+  const companion = useCompanion()
+  const companionDialog = useRef<HTMLDialogElement>(null)
+  const companionButton = useRef<HTMLButtonElement>(null)
+  const companionDialogId = useId()
   const [controller] = useState(() => createResidentController(loadRoomState(roomStorage()) ?? createRoomState()))
   const [snapshot, setSnapshot] = useState(() => controller.port.snapshot())
   const [characters, setCharacters] = useState(listTownCharacters)
@@ -42,7 +49,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
   const request = useRef({ generation: 0, pending: false, video: null as HTMLVideoElement | null })
   const selected = characters.find(({ id }) => id === snapshot.residentId) ?? characters[0]
   const residentId = selected?.id ?? DEFAULT_RESIDENT_ID
-  const residentName = selected?.name ?? t('realSpace.defaultResident')
+  const companionState = companion.snapshot.state
+  const residentName = companionState?.companion.name ?? selected?.name ?? t('realSpace.defaultResident')
   const checksum = selected?.vrmChecksum
 
   const save = () => saveRoomState(controller.room, roomStorage())
@@ -181,6 +189,19 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
     stop()
     onClose()
   }
+  const unopened = companionState?.envelope && !companionState.envelope.opened
+  const errandState = companionState?.errand?.state
+  const inProgress = errandState === 'waiting' || errandState === 'working'
+  const entry = (
+    <button type="button" class="btn btn-ghost" ref={companionButton} data-testid="cp-open" aria-haspopup="dialog"
+      aria-controls={companionDialogId} onClick={() => companionDialog.current?.showModal()}>
+      {t('companion.entry')}
+      {(unopened || inProgress) && <span class="cp-badge" role="img"
+        aria-label={t(unopened ? 'companion.unopened' : 'companion.inProgress')}>
+        {unopened ? <Mail size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}
+      </span>}
+    </button>
+  )
 
   return (
     <main class="app-shell real-space" data-view={requesting ? 'requesting' : snapshot.view} data-tracking={snapshot.view === 'ar' ? tracking : 'none'}>
@@ -216,6 +237,7 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
                 </button>
               </>
             )}
+            {entry}
             <button type="button" class="btn btn-ghost" data-testid="rs-close" onClick={close}>{t('common.close')}</button>
           </section>
         </div>
@@ -226,11 +248,14 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
               <p>{t(requesting ? 'realSpace.requesting' : snapshot.view === 'ar' ? `realSpace.${tracking}` : `realSpace.reason.${reason}`)}</p>
               {note && <p>{t(`realSpace.avatar.${note}`)}</p>}
             </div>
-            {snapshot.view === 'simple' && (
-              <button type="button" class="btn btn-ghost" data-testid="rs-retry" disabled={requesting} onClick={() => void startCamera()}>
-                {t('realSpace.retry')}
-              </button>
-            )}
+            <div class="rs-status-buttons">
+              {snapshot.view === 'simple' && (
+                <button type="button" class="btn btn-ghost" data-testid="rs-retry" disabled={requesting} onClick={() => void startCamera()}>
+                  {t('realSpace.retry')}
+                </button>
+              )}
+              {entry}
+            </div>
           </div>
           <div class="rs-actions">
             <button type="button" class="btn btn-ghost" data-testid="rs-seat" aria-pressed={(snapshot.target ?? snapshot.spot) === 'seat'}
@@ -242,6 +267,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
           </div>
         </>
       )}
+      <CompanionPanel id={companionDialogId} dialog={companionDialog} companion={companion}
+        onClose={() => companionButton.current?.focus()} />
     </main>
   )
 }

@@ -84,6 +84,30 @@ the `localhost` URL on the phone. An iPhone needs an HTTPS host.
   console: `__tcRealSpace.port.dispatch({ v: 1, type: 'goto', spot: 'lamp' })`.
 - `npm run test:e2e:realspace` checks a production build with a simulated camera.
 
+### MISTL Companion
+
+Real-space mode can show one companion kept by a
+[MISTL](https://github.com/tik-choco/mistl/blob/develop/docs/companion.md) daemon: hand it
+a memo, close the page, and find the envelope later, in any paired browser. Code:
+`src/companion/`.
+
+1. On the MISTL machine, create an OpenClaw VM and a companion, then run
+   `mistl companion pair ID --device NAME` once for each browser.
+2. Add this page's origin (for example `http://localhost:4173`) to
+   `ai.api_allowed_origins`.
+3. Open real-space mode → **Errands**, then enter the address (default
+   `http://127.0.0.1:6478`) and that browser's device token.
+
+- A memo is sent only after you confirm its preview. Nothing in the envelope or the
+  conversation is made up here: without a live VM the panel says "request only".
+- **The resident's position and appearance are stored per browser and are not shared**:
+  the Companion API has no place for them. Moving the resident in one browser does not
+  move it in another. Camera, position and voice are never sent to MISTL or the VM.
+- Only the address and the token are saved here (`tc-vrsns2:companion-v1`); the memo,
+  envelope and conversation always come from the daemon. Disconnecting deletes the token.
+- `npm run test:e2e:companion` runs the flow in two separate browsers against a real
+  daemon and VM. The setup is at the top of `scripts/e2e-companion.mjs`.
+
 ## Networking
 
 - Signaling: mistlib Nostr mode with an app-specific invite namespace; the relay
@@ -113,6 +137,7 @@ the `localhost` URL on the phone. An iPhone needs an HTTPS host.
 - Read-only foreign localStorage: `tc-storage-snapshot-v1`
 - App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room), `tc-vrsns2-did-identity-v1`
 - App-local localStorage for real-space mode: `tc-vrsns2:real-space-v1` (resident ID and position)
+- App-local localStorage for the MISTL Companion connection: `tc-vrsns2:companion-v1` (address and device token)
 - App-local **sessionStorage**: `tc-vrsns2:node-id` — per-tab on purpose; a
   localStorage node id would be shared by every tab of the origin, and two
   tabs with the same id drop each other's messages as "self"
