@@ -86,9 +86,14 @@ the `localhost` URL on the phone. An iPhone needs an HTTPS host.
 
 ### AR without a marker (Chrome on Android)
 
-Phones that support [ARCore](https://developers.google.com/ar/devices) with Chrome show
-**Start AR without a marker** on the start card. It uses WebXR, so the page must be on
-HTTPS or on `localhost` (port forwarding as above).
+Experimental: it has only been checked with a simulated device, not on a real phone yet.
+
+It needs a phone that supports [ARCore](https://developers.google.com/ar/devices), and a
+Chrome whose WebXR supports `immersive-ar` sessions with both `hit-test` (finding the desk)
+and `dom-overlay` (showing the buttons over the camera). The page must be on HTTPS or on
+`localhost` (port forwarding as above). The start card then shows **Start AR without a
+marker (experimental)**. If `hit-test` or `dom-overlay` turns out to be missing when you
+start, the resident is shown in 3D instead.
 
 1. Move the phone slowly over the desk until a ring appears, then tap where the room
    should stand. Its front turns toward you, at the same 1 unit = 10 cm as the marker.
@@ -114,7 +119,9 @@ a memo, close the page, and find the envelope later, in any paired browser. Code
 1. On the MISTL machine, create an OpenClaw VM and a companion, then run
    `mistl companion pair ID --device NAME` once for each browser.
 2. Add this page's origin (for example `http://localhost:4173`) to
-   `companion.allowed_origins` (`ai.api_allowed_origins` on a MISTL without that setting).
+   `companion.allowed_origins`. This needs a MISTL that has the setting: `develop` at
+   [`131835f`](https://github.com/tik-choco/mistl/commit/131835f) or later. Releases up to
+   v0.4.0-beta.1 do not have it.
 3. Open real-space mode → **Errands**, then enter the address (default
    `http://127.0.0.1:6478`) and that browser's device token.
 

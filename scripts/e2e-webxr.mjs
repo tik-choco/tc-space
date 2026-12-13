@@ -255,6 +255,8 @@ async function run() {
 
     await check('the session starts from the button and asks for no camera pixels', async () => {
       await page.getByTestId('rs-start-xr').waitFor()
+      assert.match(await page.getByTestId('rs-start-xr').innerText(), /試験機能/)
+      await page.waitForTimeout(800)
       await shot(page, '1-start', false)
       assert.equal(await page.evaluate(() => window.__fakeXr.requests.length), 0)
       await set(page, { desk: false })
