@@ -39,7 +39,7 @@ npm run dev
 
 ## リアル空間モード（机上AR）
 
-印刷したマーカーを基準に、机の上に住人を一人表示します。参加フォームのボタンか `?mode=real-space` から開きます。
+印刷したマーカーか、画面でタップした場所を基準に、机の上に住人を一人表示します。参加フォームのボタンか `?mode=real-space` から開きます。
 
 1. `npm ci && npm run build && npm run preview` を実行し、`http://localhost:4173/?mode=real-space` を開きます。
 2. 開始画面からマーカーを開いて 100% の大きさで印刷し（黒い四角の幅は 80 mm）、矢印を手前に向けて机に平らに置きます。
@@ -49,6 +49,16 @@ npm run dev
 カメラは HTTPS か `localhost` でしか使えません。Android では、PC の `chrome://inspect` の Port forwarding で 4173 番を転送し、スマホで `localhost` の URL を開きます。iPhone では HTTPS の配信先が必要です。
 
 このモードでは通常のルームやマイクは動作せず、映像も送信しません。閉じると撮影を終了します。`npm run test:e2e:realspace` は模擬カメラによる確認です。座標、画角の前提、外部との接続部は[英語版の説明](README.md#real-space-mode-tabletop-ar)を参照してください。
+
+### マーカーを使わないAR（AndroidのChrome）
+
+[ARCore 対応端末](https://developers.google.com/ar/devices)の Chrome では、開始画面に「マーカーなしでARを始める」が出ます。WebXR を使うため、上と同じく HTTPS か `localhost` で開いてください。
+
+1. スマホをゆっくり動かして机を映し、輪が出たら、住人を置きたい場所をタップします。部屋は手前を向き、大きさはマーカー使用時と同じです。
+2. 「いつもの席」「ランプのそば」「預けもの」はこれまでどおり使えます。「置き直す」で場所を選び直せます。
+3. 机の位置を見失っている間は住人を隠し、移動も止めます。戻るボタンなどで AR を終えると、同じ住人を 3D で表示します。
+
+ページはカメラ画像も深度も要求しません。タップした場所はメモリーにだけ置き、AR を終えると消えます。保存も送信もせず、MISTL に送るのはこれまでどおり場所の名前だけです。端末どうしで物理的な位置は合わせません。iPhone ではマーカーを使ってください。`npm run test:e2e:webxr` は模擬の WebXR 端末と模擬の MISTL による確認で、実機での追跡は確かめられません。
 
 ### MISTL Companion との接続
 

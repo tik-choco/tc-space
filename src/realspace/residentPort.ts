@@ -9,7 +9,7 @@ export type ResidentSnapshot = {
   spot: SpotId | null
   target: SpotId | null
   position: { x: number; z: number }
-  view: 'ar' | 'simple' | 'idle'
+  view: 'ar' | 'xr' | 'simple' | 'idle'
   tracking: boolean
 }
 
@@ -78,7 +78,7 @@ export function createResidentController(initial: RoomState) {
       return room
     },
     setView(nextView: ResidentSnapshot['view'], tracked = false) {
-      const nextTracking = nextView === 'ar' && tracked
+      const nextTracking = (nextView === 'ar' || nextView === 'xr') && tracked
       if (nextView === view && nextTracking === tracking) return
       view = nextView
       tracking = nextTracking

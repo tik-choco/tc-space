@@ -56,7 +56,7 @@ Branches: `main` (release) / `develop` (work).
 
 ## Real-space mode (tabletop AR)
 
-One resident lives on your desk, positioned relative to a printed marker. Open it
+One resident lives on your desk, where you tapped it or on a printed marker. Open it
 from the join form or directly with `?mode=real-space`. Code: `src/realspace/`.
 
 1. Run `npm ci && npm run build && npm run preview`, then open
@@ -83,6 +83,26 @@ the `localhost` URL on the phone. An iPhone needs an HTTPS host.
   transport is attached yet. With `?mode=real-space&debug` you can try it in the
   console: `__tcRealSpace.port.dispatch({ v: 1, type: 'goto', spot: 'lamp' })`.
 - `npm run test:e2e:realspace` checks a production build with a simulated camera.
+
+### AR without a marker (Chrome on Android)
+
+Phones that support [ARCore](https://developers.google.com/ar/devices) with Chrome show
+**Start AR without a marker** on the start card. It uses WebXR, so the page must be on
+HTTPS or on `localhost` (port forwarding as above).
+
+1. Move the phone slowly over the desk until a ring appears, then tap where the room
+   should stand. Its front turns toward you, at the same 1 unit = 10 cm as the marker.
+2. The seat, the lamp and Errands work as usual. **Choose another place** starts over.
+3. While the phone loses track of the desk, the resident is hidden and waits. Leaving AR
+   (the back button, or hiding the page) shows the same resident in 3D.
+
+- The page asks for `hit-test`, `dom-overlay` and, if available, `anchors`. It does not
+  ask for camera pixels or depth, so it never receives them.
+- The tapped place is kept in memory only and is gone when AR ends. It is neither stored
+  nor sent; MISTL still gets only `seat` or `lamp`. Two phones do not share one physical place.
+- Not available on iPhone; use the marker there.
+- `npm run test:e2e:webxr` checks a production build with a simulated WebXR device and a
+  simulated MISTL. It says nothing about tracking on a real phone.
 
 ### MISTL Companion
 

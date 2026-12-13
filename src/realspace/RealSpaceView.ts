@@ -8,6 +8,7 @@ import { estimateMarkerPose, focalLengthPx, PoseSmoother, type CameraPose, type 
 import type { createResidentController, ResidentSnapshot } from './residentPort'
 import { SPOTS } from './room'
 import { MarkerTracking, type TrackingStatus } from './tracking'
+import { XR_UNIT_METRES, XrPlacement, type XrStatus } from './webxr'
 
 type Resident = { id: string; name: string; vrmChecksum?: string }
 type AvatarNote = 'missing' | 'usage' | 'invalid' | null
@@ -16,6 +17,8 @@ type Callbacks = {
   avatar: (note: AvatarNote) => void
   cameraFailed: () => void
   rendererFailed: () => void
+  xrStatus: (status: XrStatus) => void
+  xrEnded: () => void
 }
 
 const SIMPLE_BACKGROUND = new THREE.Color(0x242937)
@@ -47,7 +50,7 @@ function createFurniture() {
   const light = new THREE.PointLight(0xffc681, 3, 3)
   light.position.set(x, 1.08, z)
   furniture.add(light)
-  return furniture
+  return { furniture, light }
 }
 
 function makeContactShadow() {
@@ -74,6 +77,8 @@ export type RealSpaceReadout = {
   cameraPosition: { x: number; y: number; z: number } | null
   composited: boolean
   residentUuid: string | null
+  /** WebXR only: the room's origin in the session's space, in metres. */
+  roomOrigin: { x: number; y: number; z: number } | null
 }
 
 export class RealSpaceView {
@@ -81,6 +86,14 @@ export class RealSpaceView {
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.025, 80)
   private readonly arCamera = new THREE.PerspectiveCamera(49, 1, 0.025, 80)
+  private readonly xrCamera = new THREE.PerspectiveCamera(60, 1, 0.03, 30)
+  /** Everything in the room. Room coordinates are its local ones in every view. */
+  private readonly roomRoot = new THREE.Group()
+  private readonly lampLight: THREE.PointLight
+  private readonly reticle: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>
+  private xrSession: XRSession | null = null
+  private xrPlacement: XrPlacement | null = null
+  private xrStatus: XrStatus = 'searching'
   private readonly furniture: THREE.Group
   private readonly floor: THREE.Mesh
   private readonly shadow: ReturnType<typeof makeContactShadow>
@@ -123,10 +136,18 @@ export class RealSpaceView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
 
-    this.furniture = createFurniture()
+    const { furniture, light } = createFurniture()
+    this.furniture = furniture
+    this.lampLight = light
     this.floor = addMesh(this.furniture, new THREE.BoxGeometry(4.25, 0.12, 3.65), 0xa29588, 0, -0.06, 0)
     this.shadow = makeContactShadow()
-    this.scene.add(this.shadow, this.furniture, new THREE.HemisphereLight(0xfff3e6, 0x858cae, 2))
+    this.reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.035, 0.042, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+    )
+    this.reticle.visible = false
+    this.roomRoot.add(this.shadow, this.furniture)
+    this.scene.add(this.roomRoot, this.reticle, new THREE.HemisphereLight(0xfff3e6, 0x858cae, 2))
     const key = new THREE.DirectionalLight(0xfff7e9, 2)
     key.position.set(-3, 6, 3)
     this.scene.add(key)
@@ -164,7 +185,7 @@ export class RealSpaceView {
       this.npc.root.position.set(x, 0, z)
       this.npc.root.rotation.y = this.displayHeading
       this.npc.setRestHeading(this.displayHeading)
-      this.scene.add(this.npc.root)
+      this.roomRoot.add(this.npc.root)
     }
 
     this.avatarLoad?.abort()
@@ -197,6 +218,7 @@ export class RealSpaceView {
 
   setView(view: ResidentSnapshot['view']): void {
     if (this.view === view) return
+    if (this.view === 'xr') this.leaveXr()
     this.view = view
     this.controls.enabled = view === 'simple'
     this.floor.visible = view === 'simple'
@@ -211,16 +233,111 @@ export class RealSpaceView {
   readout(): RealSpaceReadout {
     const position = this.npc?.root.position
     const camera = this.view === 'ar' ? this.arCamera : this.camera
-    const { x, y, z } = camera.position
+    const { x, y, z } = this.view === 'xr' ? this.roomRoot.worldToLocal(this.xrCamera.position.clone()) : camera.position
+    const origin = this.roomRoot.position
     return {
       residentPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
       cameraPosition: this.view === 'idle' ? null : { x, y, z },
       composited: this.composited,
       residentUuid: this.npc?.root.uuid ?? null,
+      roomOrigin: this.view === 'xr' && this.roomRoot.visible ? { x: origin.x, y: origin.y, z: origin.z } : null,
     }
   }
 
+  /** Shows the room through an immersive-ar session. Rejects if the session cannot be used. */
+  async enterXr(session: XRSession): Promise<void> {
+    const { xr } = this.renderer
+    this.setView('xr')
+    this.xrSession = session
+    this.xrStatus = 'searching'
+    this.callbacks.xrStatus('searching')
+    this.roomRoot.visible = false
+    this.lastFrame = null
+    xr.enabled = true
+    xr.setReferenceSpaceType('local')
+    this.renderer.setAnimationLoop(this.renderXrFrame)
+    await xr.setSession(session)
+    const stillOpen = () => this.xrSession === session && !this.disposed
+    if (!stillOpen()) throw new Error('The AR session was closed')
+    // Added after three.js's own listener, which restores the canvas first.
+    session.addEventListener('end', this.onXrEnd)
+    const placement = await XrPlacement.create(session, xr.getReferenceSpace()!)
+    if (!stillOpen()) {
+      placement.dispose()
+      throw new Error('The AR session was closed')
+    }
+    this.xrPlacement = placement
+  }
+
+  placeAgain(): void {
+    this.xrPlacement?.placeAgain()
+  }
+
+  private onXrEnd = () => {
+    if (!this.xrSession) return
+    this.leaveXr()
+    this.callbacks.xrEnded()
+  }
+
+  private leaveXr(): Promise<void> {
+    const session = this.xrSession
+    this.xrSession = null
+    this.xrPlacement?.dispose()
+    this.xrPlacement = null
+    this.reticle.visible = false
+    this.roomRoot.visible = true
+    this.placeRoom(null)
+    this.lastFrame = null
+    const restore = () => {
+      if (this.xrSession) return
+      this.renderer.setAnimationLoop(null)
+      this.renderer.xr.enabled = false
+      if (!this.disposed) this.resize()
+    }
+    // end() rejects when the device has ended the session already.
+    return (session?.end() ?? Promise.resolve()).then(restore, restore)
+  }
+
+  private placeRoom(place: THREE.Matrix4 | null): void {
+    const { position, quaternion, scale: size } = this.roomRoot
+    const scale = place ? XR_UNIT_METRES : 1
+    ;(place ?? new THREE.Matrix4()).decompose(position, quaternion, size)
+    size.setScalar(scale)
+    // Lights ignore the scale of their parents.
+    this.lampLight.distance = 3 * scale
+    this.lampLight.intensity = 3 * scale * scale
+  }
+
+  private renderXrFrame = (now: number, frame?: XRFrame) => {
+    if (this.view !== 'xr' || !frame) return
+    const delta = this.lastFrame === null ? 0 : Math.min(0.1, Math.max(0, now - this.lastFrame) / 1000)
+    this.lastFrame = now
+    const state = this.xrPlacement?.update(frame)
+    const status = state?.status ?? 'searching'
+    if (status !== this.xrStatus) {
+      this.xrStatus = status
+      this.callbacks.xrStatus(status)
+    }
+    this.room.setView('xr', status === 'tracking')
+
+    this.reticle.visible = !!state?.surface
+    if (state?.surface) this.reticle.position.copy(state.surface)
+    this.roomRoot.visible = !!state?.room
+    if (state?.room && state.viewer) {
+      // A VRM's hair and clothes move in world units, so the resident is stepped
+      // at its usual size and only then put on the desk.
+      this.placeRoom(null)
+      this.roomRoot.updateMatrixWorld(true)
+      const viewer = state.viewer.clone().applyMatrix4(state.room.clone().invert()).divideScalar(XR_UNIT_METRES)
+      this.stepRoom(this.composited ? delta : 0, viewer)
+      this.placeRoom(state.room)
+    }
+    this.renderer.render(this.scene, this.xrCamera)
+    this.composited = this.roomRoot.visible
+  }
+
   private resize = () => {
+    if (this.renderer.xr.isPresenting) return
     this.width = Math.max(1, this.canvas.clientWidth)
     this.height = Math.max(1, this.canvas.clientHeight)
     this.renderer.setSize(this.width, this.height, false)
@@ -314,7 +431,9 @@ export class RealSpaceView {
 
   private renderFrame = (now: number) => {
     this.frame = requestAnimationFrame(this.renderFrame)
-    const delta = this.lastFrame === null ? 0 : Math.min(0.1, (now - this.lastFrame) / 1000)
+    // An AR session runs on its own frames and clock.
+    if (this.view === 'xr' || this.renderer.xr.isPresenting) return
+    const delta = this.lastFrame === null ? 0 : Math.min(0.1, Math.max(0, now - this.lastFrame) / 1000)
     this.lastFrame = now
     if (this.view === 'idle') return
 
@@ -334,7 +453,13 @@ export class RealSpaceView {
       this.controls.update()
     }
 
-    const step = this.composited ? delta : 0
+    this.stepRoom(this.composited ? delta : 0, camera.position)
+    this.renderer.render(this.scene, camera)
+    this.composited = true
+  }
+
+  /** Advances the resident. `viewer` is in room coordinates. */
+  private stepRoom(step: number, viewer: THREE.Vector3): void {
     const room = this.room.step(step)
     if (this.npc) {
       const { root } = this.npc
@@ -343,11 +468,9 @@ export class RealSpaceView {
       if (room.spot) this.npc.setRestHeading(SPOTS[room.spot].heading)
       else if (this.wasWalking && room.status === 'waiting') this.npc.setRestHeading(this.displayHeading)
       this.wasWalking = room.status === 'walking'
-      this.displayHeading = this.npc.update(step, [camera.position]) ?? this.displayHeading
+      this.displayHeading = this.npc.update(step, [viewer]) ?? this.displayHeading
       root.rotation.y = stepYawTowards(root.rotation.y, this.displayHeading, step)
     }
-    this.renderer.render(this.scene, camera)
-    this.composited = true
   }
 
   private clear(): void {
@@ -367,6 +490,7 @@ export class RealSpaceView {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    const leaving = this.leaveXr()
     cancelAnimationFrame(this.frame)
     this.observer.disconnect()
     this.canvas.removeEventListener('webglcontextlost', this.callbacks.rendererFailed)
@@ -380,11 +504,16 @@ export class RealSpaceView {
     })
     this.shadow.geometry.dispose()
     this.shadow.material.dispose()
+    this.reticle.geometry.dispose()
+    this.reticle.material.dispose()
     this.scene.clear()
     this.frameCanvas.width = 0
     this.frameCanvas.height = 0
     this.detector = null
-    this.renderer.dispose()
-    this.renderer.forceContextLoss()
+    // three.js still restores its state when the session ends.
+    void leaving.then(() => {
+      this.renderer.dispose()
+      this.renderer.forceContextLoss()
+    })
   }
 }

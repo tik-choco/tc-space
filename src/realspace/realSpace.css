@@ -37,6 +37,8 @@
   visibility: visible;
 }
 
+/* The AR session draws the room itself, behind this page. */
+.real-space[data-view='xr'] .rs-canvas,
 .real-space[data-view='idle'] .rs-canvas {
   visibility: hidden;
 }

@@ -1,5 +1,5 @@
 import { Clock3, Mail } from 'lucide-preact'
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CompanionPanel } from '../companion/CompanionPanel'
 import type { CompanionActionResult } from '../companion/session'
 import { useCompanion } from '../companion/useCompanion'
@@ -11,10 +11,13 @@ import { createResidentController, type ResidentCommand, type ResidentPort } fro
 import { createRoomState, DEFAULT_RESIDENT_ID, loadRoomState, saveRoomState } from './room'
 import type { SpotId } from './room'
 import type { TrackingStatus } from './tracking'
+import { isXrSupported, requestXrSession, type XrStatus } from './webxr'
 import './realSpace.css'
 
-type FallbackReason = CameraError | 'ended' | 'hidden' | 'chosen'
+type FallbackReason = CameraError | 'ended' | 'hidden' | 'chosen' | 'xrDenied' | 'xrUnsupported' | 'xrFailed' | 'xrEnded'
 type AvatarNote = 'missing' | 'usage' | 'invalid' | null
+
+const XR_REASONS = { denied: 'xrDenied', unsupported: 'xrUnsupported', failed: 'xrFailed' } as const
 
 declare global {
   interface Window {
@@ -42,13 +45,16 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
   const [camera] = useState(() => new CameraSession())
   const [requesting, setRequesting] = useState(false)
   const [tracking, setTracking] = useState<TrackingStatus>('searching')
+  const [xrSupported, setXrSupported] = useState<boolean | null>(null)
+  const [xrStatus, setXrStatus] = useState<XrStatus>('searching')
   const [reason, setReason] = useState<FallbackReason>('chosen')
   const [avatarNote, setAvatarNote] = useState<AvatarNote>(null)
   const [rendererFailed, setRendererFailed] = useState(false)
+  const main = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderView = useRef<RealSpaceView | null>(null)
-  const request = useRef({ generation: 0, pending: false, video: null as HTMLVideoElement | null })
+  const request = useRef({ generation: 0, pending: false, xr: false, video: null as HTMLVideoElement | null })
   const selected = characters.find(({ id }) => id === snapshot.residentId) ?? characters[0]
   const residentId = selected?.id ?? DEFAULT_RESIDENT_ID
   const companionState = companion.snapshot.state
@@ -61,6 +67,7 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
     const active = request.current
     active.generation += 1
     active.pending = false
+    active.xr = false
     camera.stop()
     const attachedVideo = active.video
     active.video = null
@@ -98,7 +105,9 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
     camera.onEnded = () => showSimple('ended')
 
     const hide = () => {
-      if (request.current.pending || request.current.video) showSimple('hidden')
+      const { pending, xr, video } = request.current
+      // The browser may cover the page with its own AR prompts before a session opens.
+      if ((pending && !xr) || video || controller.port.snapshot().view === 'xr') showSimple('hidden')
       save()
     }
     const onVisibilityChange = () => { if (document.hidden) hide() }
@@ -112,6 +121,7 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
         get cameraPosition() { return renderView.current?.readout().cameraPosition ?? null },
         get composited() { return renderView.current?.readout().composited ?? false },
         get residentUuid() { return renderView.current?.readout().residentUuid ?? null },
+        get roomOrigin() { return renderView.current?.readout().roomOrigin ?? null },
       },
     } : null
     if (debug) window.__tcRealSpace = debug
@@ -124,6 +134,19 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       if (window.__tcRealSpace === debug) delete window.__tcRealSpace
       stop()
+    }
+  }, [])
+
+  useEffect(() => {
+    let current = true
+    void isXrSupported().then((supported) => { if (current) setXrSupported(supported) })
+    const root = main.current
+    // A tap on the controls must not also choose a place behind them.
+    const keepTap = (event: Event) => { if (event.target !== root) event.preventDefault() }
+    root?.addEventListener('beforexrselect', keepTap)
+    return () => {
+      current = false
+      root?.removeEventListener('beforexrselect', keepTap)
     }
   }, [])
 
@@ -141,6 +164,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
         avatar: setAvatarNote,
         cameraFailed: () => showSimple('failed'),
         rendererFailed: showRendererError,
+        xrStatus: setXrStatus,
+        xrEnded: () => showSimple('xrEnded'),
       })
       renderView.current.setResident({ id: residentId, name: residentName, vrmChecksum: checksum })
       return true
@@ -182,6 +207,34 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
       await element.play()
     } catch {
       if (generation === active.generation) showSimple('failed')
+    }
+  }
+
+  const startXr = async () => {
+    const active = request.current
+    if (active.pending || !main.current || !ensureView()) return
+    detachCamera()
+    const { generation } = active
+    active.pending = true
+    active.xr = true
+    setRequesting(true)
+    const result = await requestXrSession(main.current)
+    if (generation !== active.generation) {
+      if (result.ok) void result.session.end().catch(() => {})
+      return
+    }
+    active.pending = false
+    active.xr = false
+    if (!result.ok) {
+      showSimple(XR_REASONS[result.error])
+      return
+    }
+    setRequesting(false)
+    try {
+      await renderView.current?.enterXr(result.session)
+      if (document.hidden && generation === active.generation) showSimple('hidden')
+    } catch {
+      if (generation === active.generation) showSimple('xrFailed')
     }
   }
 
@@ -238,7 +291,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
   )
 
   return (
-    <main class="app-shell real-space" data-view={requesting ? 'requesting' : snapshot.view} data-tracking={snapshot.view === 'ar' ? tracking : 'none'}>
+    <main class="app-shell real-space" ref={main} data-view={requesting ? 'requesting' : snapshot.view}
+      data-tracking={snapshot.view === 'ar' ? tracking : snapshot.view === 'xr' ? xrStatus : 'none'}>
       <video class="rs-video" ref={video} data-testid="rs-video" playsInline muted autoPlay aria-hidden="true"
         onError={() => { if (request.current.video) showSimple('failed') }} />
       <canvas class="rs-canvas" ref={canvas} data-testid="rs-canvas" aria-label={t('realSpace.title')} />
@@ -248,10 +302,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
             <h1 class="join-title" id="rs-title">{t('realSpace.title')}</h1>
             {rendererFailed ? <p role="alert">{t('realSpace.webgl')}</p> : (
               <>
-                <p>{t('realSpace.intro')}</p>
-                <a class="btn btn-ghost" href={`${import.meta.env.BASE_URL}real-space-marker.svg`} target="_blank" rel="noopener noreferrer">
-                  {t('realSpace.marker')}
-                </a>
+                <p>{t(xrSupported ? 'realSpace.xr.intro' : 'realSpace.intro')}</p>
+                {xrSupported === false && <p>{t('realSpace.xr.devices')}</p>}
                 {characters.length > 1 && (
                   <label class="field">
                     <span class="field-label">{t('realSpace.resident')}</span>
@@ -261,8 +313,16 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
                   </label>
                 )}
                 {requesting && <p role="status" data-testid="rs-status">{t('realSpace.requesting')}</p>}
-                <button type="button" class="btn btn-primary" data-testid="rs-start-camera" disabled={requesting} onClick={() => void startCamera()}>
-                  {t('realSpace.startCamera')}
+                {xrSupported && (
+                  <button type="button" class="btn btn-primary" data-testid="rs-start-xr" disabled={requesting} onClick={() => void startXr()}>
+                    {t('realSpace.xr.start')}
+                  </button>
+                )}
+                <a class="btn btn-ghost" href={`${import.meta.env.BASE_URL}real-space-marker.svg`} target="_blank" rel="noopener noreferrer">
+                  {t('realSpace.marker')}
+                </a>
+                <button type="button" class={xrSupported ? 'btn btn-ghost' : 'btn btn-primary'} data-testid="rs-start-camera" disabled={requesting} onClick={() => void startCamera()}>
+                  {t(xrSupported ? 'realSpace.startMarker' : 'realSpace.startCamera')}
                 </button>
                 <button type="button" class="btn btn-ghost" data-testid="rs-start-simple" onClick={() => {
                   if (ensureView()) showSimple('chosen')
@@ -279,7 +339,8 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
         <>
           <div class="rs-status-panel">
             <div role="status" data-testid="rs-status">
-              <p>{t(requesting ? 'realSpace.requesting' : snapshot.view === 'ar' ? `realSpace.${tracking}` : `realSpace.reason.${reason}`)}</p>
+              <p>{t(requesting ? 'realSpace.requesting' : snapshot.view === 'ar' ? `realSpace.${tracking}`
+                : snapshot.view === 'xr' ? `realSpace.xr.${xrStatus}` : `realSpace.reason.${reason}`)}</p>
               {moveError && <p data-testid="rs-move-error">
                 {t(`companion.error.${moveError.result.code}`).replace('{origin}', () => window.location.origin)}
                 {moveError.result.holder && ` (${moveError.result.holder})`}
@@ -287,9 +348,19 @@ export function RealSpaceMode({ onClose }: { onClose: () => void }) {
               {note && <p>{t(`realSpace.avatar.${note}`)}</p>}
             </div>
             <div class="rs-status-buttons">
+              {snapshot.view === 'simple' && xrSupported && (
+                <button type="button" class="btn btn-ghost" data-testid="rs-retry-xr" disabled={requesting} onClick={() => void startXr()}>
+                  {t('realSpace.xr.start')}
+                </button>
+              )}
+              {snapshot.view === 'xr' && (xrStatus === 'tracking' || xrStatus === 'lost') && (
+                <button type="button" class="btn btn-ghost" data-testid="rs-place-again" onClick={() => renderView.current?.placeAgain()}>
+                  {t('realSpace.xr.placeAgain')}
+                </button>
+              )}
               {snapshot.view === 'simple' && (
                 <button type="button" class="btn btn-ghost" data-testid="rs-retry" disabled={requesting} onClick={() => void startCamera()}>
-                  {t('realSpace.retry')}
+                  {t(xrSupported ? 'realSpace.startMarker' : 'realSpace.retry')}
                 </button>
               )}
               {moveError?.result.code === 'control_held' && (
