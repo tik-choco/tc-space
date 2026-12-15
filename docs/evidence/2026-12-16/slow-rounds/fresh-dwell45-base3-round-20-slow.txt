@@ -1,0 +1,142 @@
+batch=fresh-dwell45 label=base3 round=20 final={"Paul->Vera": 27.3, "Fumi->Vera": 27.4, "Vera->Paul": 27.4, "Vera->Fumi": 27.7}
+state captured 12.088 s after the reload; times are UTC
+
+## Vera 2026-12-15T17:59:49.015Z peers=[] room=[] other rooms=6
+17:59:38.319 INFO Initializing Mist Engine WASM bindings for Vera
+17:59:41.001 INFO Received Request from: Fumi
+17:59:41.950 INFO Received Offer from: Paul
+17:59:41.968 INFO Connection watchdog armed: peer=Paul, phase=negotiation, timeout_ms=15000
+17:59:42.495 INFO Connection watchdog armed: peer=Paul, phase=connectivity, timeout_ms=15000
+17:59:42.495 INFO Received Request from: Paul
+17:59:42.495 INFO Received Offer from: Paul
+17:59:42.895 INFO Received Offer from: Paul
+17:59:42.895 INFO Received Request from: Fumi
+17:59:42.895 INFO Received Offer from: Fumi
+17:59:42.901 INFO Connection watchdog armed: peer=Fumi, phase=negotiation, timeout_ms=15000
+17:59:42.911 WARN Negotiation signal Answer to Paul attempt=2 result=sent
+17:59:43.124 INFO Connection watchdog armed: peer=Fumi, phase=connectivity, timeout_ms=15000
+17:59:43.131 INFO Received Offer from: Fumi
+17:59:43.183 INFO ICE Connection state to Paul changed to: Checking
+17:59:43.198 INFO ICE Connection state to Paul changed to: Connected
+17:59:43.262 WARN Negotiation signal Answer to Paul attempt=2 result=sent
+17:59:43.517 INFO Received Offer from: Paul
+17:59:43.518 INFO Received Offer from: Fumi
+17:59:43.540 WARN Negotiation signal Answer to Fumi attempt=2 result=sent
+17:59:43.624 WARN Retrying ICE candidate to Paul sequence=0 attempt=2 result=sent
+17:59:43.710 WARN Negotiation signal Answer to Fumi attempt=2 result=sent
+17:59:43.713 WARN Negotiation signal Answer to Paul attempt=3 result=sent
+17:59:44.097 WARN Retrying ICE candidate to Fumi sequence=0 attempt=2 result=sent
+17:59:44.127 WARN Negotiation signal Answer to Paul attempt=3 result=sent
+17:59:44.142 WARN Retrying ICE candidate to Fumi sequence=1 attempt=2 result=sent
+17:59:44.161 WARN Retrying ICE candidate to Fumi sequence=2 attempt=2 result=sent
+17:59:44.260 INFO ICE Connection state to Fumi changed to: Checking
+17:59:44.260 INFO ICE Connection state to Fumi changed to: Connected
+17:59:44.303 WARN Negotiation signal Answer to Fumi attempt=3 result=sent
+17:59:44.412 WARN Retrying ICE candidate to Paul sequence=0 attempt=3 result=sent
+17:59:44.507 INFO Received Offer from: Fumi
+17:59:44.525 WARN Negotiation signal Answer to Fumi attempt=3 result=sent
+17:59:44.853 WARN Retrying ICE candidate to Fumi sequence=0 attempt=3 result=sent
+17:59:44.898 WARN Retrying ICE candidate to Fumi sequence=1 attempt=3 result=sent
+17:59:44.913 WARN Retrying ICE candidate to Fumi sequence=2 attempt=3 result=sent
+17:59:45.716 WARN Negotiation signal Answer to Paul attempt=4 result=sent
+17:59:46.171 WARN Negotiation signal Answer to Fumi attempt=4 result=sent
+17:59:48.831 WARN Negotiation signal Answer to Paul attempt=5 result=sent
+17:59:48.831 WARN Negotiation ACK exhausted for Answer to Paul
+
+## Paul 2026-12-15T17:59:48.973Z peers=['Fumi'] room=['Fumi'] other rooms=4
+17:59:36.117 INFO [PairBackoff] action=extend node=Vera delay_ms=3144
+17:59:40.041 INFO [PairBackoff] action=admit node=Vera interval_ms=60000
+17:59:40.041 INFO [PairBackoff] action=retry node=Vera next_delay_ms=5329
+17:59:40.041 INFO [PairBackoff] action=sent node=Vera
+17:59:40.081 INFO Received Request from: Vera
+17:59:40.082 INFO Initiating connect to: Vera
+17:59:40.082 INFO Connecting to peer: Vera
+17:59:40.082 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:59:40.568 WARN Negotiation signal Offer to Vera attempt=2 result=sent
+17:59:40.884 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:59:40.887 WARN Retrying ICE candidate to Vera sequence=1 attempt=2 result=sent
+17:59:40.940 WARN Retrying ICE candidate to Vera sequence=2 attempt=2 result=sent
+17:59:41.310 WARN Negotiation signal Offer to Vera attempt=3 result=sent
+17:59:41.311 INFO Received Rejoin from Vera ; tearing down stale peer state
+17:59:41.314 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:59:41.319 INFO Received Request from: Vera
+17:59:41.319 INFO Resetting stale peer state before reconnect: Vera
+17:59:41.319 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:59:41.320 INFO Initiating connect to: Vera
+17:59:41.320 INFO Connecting to peer: Vera
+17:59:41.321 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:59:41.803 WARN Negotiation signal Offer to Vera attempt=2 result=sent
+17:59:42.065 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:59:42.065 WARN Retrying ICE candidate to Vera sequence=1 attempt=2 result=sent
+17:59:42.109 WARN Retrying ICE candidate to Vera sequence=2 attempt=2 result=sent
+17:59:42.616 WARN Negotiation signal Offer to Vera attempt=3 result=sent
+17:59:42.907 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+17:59:42.916 WARN Retrying ICE candidate to Vera sequence=1 attempt=3 result=sent
+17:59:42.991 WARN Retrying ICE candidate to Vera sequence=2 attempt=3 result=sent
+17:59:43.255 INFO ICE Connection state to Vera changed to: Checking
+17:59:43.501 INFO Received Answer from: Vera
+17:59:43.741 INFO Connection watchdog armed: peer=Vera, phase=connectivity, timeout_ms=15000
+17:59:43.741 INFO Received Answer from: Vera
+17:59:43.741 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:44.269 INFO Received Answer from: Vera
+17:59:44.805 INFO Received Answer from: Vera
+17:59:44.805 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:45.045 INFO Received Answer from: Vera
+17:59:45.045 INFO Received Answer from: Vera
+17:59:45.045 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:45.048 INFO ICE Connection state to Vera changed to: Disconnected
+17:59:45.048 WARN ICE disconnected for Vera. keeping peer for recovery grace.
+17:59:45.049 INFO ICE Connection state to Vera changed to: Checking
+17:59:46.229 INFO Received Answer from: Vera
+17:59:46.231 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:46.864 INFO [ConnTiming] peer=Vera kind=forgotten age_ms=10749
+
+## Fumi 2026-12-15T17:59:48.996Z peers=['Paul'] room=['Paul'] other rooms=5
+17:59:36.086 INFO [PairBackoff] action=extend node=Vera delay_ms=2502
+17:59:39.130 INFO [PairBackoff] action=admit node=Vera interval_ms=60000
+17:59:39.130 INFO [PairBackoff] action=retry node=Vera next_delay_ms=5676
+17:59:39.131 INFO [PairBackoff] action=sent node=Vera
+17:59:39.298 INFO Received Request from: Vera
+17:59:39.298 INFO Initiating connect to: Vera
+17:59:39.298 INFO Connecting to peer: Vera
+17:59:39.314 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:59:39.813 WARN Negotiation signal Offer to Vera attempt=2 result=sent
+17:59:40.159 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:59:40.168 WARN Retrying ICE candidate to Vera sequence=1 attempt=2 result=sent
+17:59:40.219 WARN Retrying ICE candidate to Vera sequence=2 attempt=2 result=sent
+17:59:40.577 WARN Negotiation signal Offer to Vera attempt=3 result=sent
+17:59:40.912 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+17:59:40.916 WARN Retrying ICE candidate to Vera sequence=1 attempt=3 result=sent
+17:59:40.969 WARN Retrying ICE candidate to Vera sequence=2 attempt=3 result=sent
+17:59:42.084 WARN Negotiation signal Offer to Vera attempt=4 result=sent
+17:59:42.163 INFO Received Rejoin from Vera ; tearing down stale peer state
+17:59:42.163 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:59:42.174 INFO Received Request from: Vera
+17:59:42.174 INFO Resetting stale peer state before reconnect: Vera
+17:59:42.174 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:59:42.175 INFO Initiating connect to: Vera
+17:59:42.175 INFO Connecting to peer: Vera
+17:59:42.178 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:59:42.791 WARN Negotiation signal Offer to Vera attempt=2 result=sent
+17:59:43.675 WARN Negotiation signal Offer to Vera attempt=3 result=sent
+17:59:44.031 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:59:44.165 WARN Retrying ICE candidate to Vera sequence=1 attempt=2 result=sent
+17:59:44.205 WARN Retrying ICE candidate to Vera sequence=2 attempt=2 result=sent
+17:59:44.495 INFO ICE Connection state to Vera changed to: Checking
+17:59:44.515 INFO [ConnTiming] peer=Vera kind=forgotten age_ms=10066
+17:59:44.750 INFO Received Answer from: Vera
+17:59:44.878 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+17:59:44.880 INFO Connection watchdog armed: peer=Vera, phase=connectivity, timeout_ms=15000
+17:59:44.880 INFO Received Answer from: Vera
+17:59:44.881 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:44.881 INFO Received Answer from: Vera
+17:59:44.889 INFO Received Answer from: Vera
+17:59:44.889 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:44.959 WARN Retrying ICE candidate to Vera sequence=1 attempt=3 result=sent
+17:59:45.003 WARN Retrying ICE candidate to Vera sequence=2 attempt=3 result=sent
+17:59:46.473 INFO Received Answer from: Vera
+17:59:46.691 INFO [ConnTiming] peer=Vera kind=forgotten age_ms=10603
+17:59:47.155 INFO Received Answer from: Vera
+17:59:47.155 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")
+17:59:48.749 INFO Received Answer from: Vera
+17:59:48.754 WARN MistEngine: signaling handler failed: Internal("Answer precondition failed: signaling_state=Stable for Vera; no matching applied answer (excluding ICE candidate lines)")

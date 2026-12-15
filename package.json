@@ -34,6 +34,7 @@
     "test:e2e:companion": "node scripts/e2e-companion.mjs",
     "test:e2e:flows": "node scripts/e2e-flows.mjs",
     "test:e2e:immersive": "node scripts/e2e-immersive.mjs",
+    "test:e2e:rejoin": "node scripts/e2e-rejoin.mjs",
     "test:e2e:voice": "node scripts/e2e-voice.mjs"
   },
   "dependencies": {
