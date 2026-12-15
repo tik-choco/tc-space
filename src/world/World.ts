@@ -32,6 +32,10 @@ import { disposeVrm, loadVrmFromBytes, vrmMetaSummary, type VrmMeta } from './vr
 import { WorldManager } from './WorldManager'
 import { WorldObjects, type PlacementSource } from './WorldObjects'
 import { ObjectEditor, LONG_PRESS_MS, POINTER_SLOP_PX, type EditTool } from './ObjectEditor'
+import type { XrPose } from '../net/protocol'
+import { vrsnsDebug } from '../lib/debugHook'
+import { XrManager, type XrHost } from '../xr/XrManager'
+import { setActiveXr } from '../xr/xrHost'
 
 // Light-theme scene palette, matching the light UI. Grid tones follow
 // ../tc-vrm-viewer's light theme (soft grey lines on a near-white ground).
@@ -70,6 +74,9 @@ export class World {
   private localChatBubble: ChatBubble
   private cameraController: CameraController
   private characterController: CharacterController
+  /** Immersive (WebXR) layer; idle unless the user enters VR. */
+  private xr: XrManager
+  private poseListeners: Array<(p: XrPose) => void> = []
   private localAvatarMeta: VrmMeta | null = null
   private localAvatarToken = 0
 
@@ -251,6 +258,9 @@ export class World {
       boxTopsAt(x, z, this.worldObjects.walkableBoxes()),
     )
     this.characterController.setBoxCollidersProvider(() => this.worldObjects.walkableBoxes())
+    this.xr = new XrManager(this.createXrHost())
+    setActiveXr(this.xr)
+    this.installXrDebug()
     this.objectEditor = new ObjectEditor(this.scene, this.camera, canvas, this.worldObjects)
     // An NPC's runtime-driven turn (see faceObject) must yield to a user
     // actively dragging that same placement's gizmo — see WorldObjects'
@@ -480,7 +490,9 @@ export class World {
     // A large delta collapses the camera's exponential follow smoothing to
     // its converged end state in one call, snapping it to the new spot
     // instead of panning in from the old one over the next few frames.
-    this.cameraController.update(1)
+    // (Not while presenting: the camera belongs to the headset then, and
+    // writing it would corrupt the head position the rig is derived from.)
+    if (!this.xr.presenting) this.cameraController.update(1)
   }
 
   /**
@@ -495,6 +507,9 @@ export class World {
    * resize).
    */
   captureThumbnail(width = 320, height = 180): string | null {
+    // While presenting, render() targets the headset's framebuffer and the
+    // canvas holds nothing usable; callers already treat null as "no shot".
+    if (this.xr.presenting) return null
     try {
       this.renderer.render(this.scene, this.camera)
       const source = this.renderer.domElement
@@ -1073,6 +1088,9 @@ export class World {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    // Ends a live headset session first, while the renderer can still tidy up.
+    this.xr.dispose()
+    setActiveXr(null)
     this.renderer.setAnimationLoop(null)
     this.canvas.removeEventListener('pointerdown', this.onInteractPointerDown)
     document.removeEventListener('pointerup', this.onInteractPointerUp)
@@ -1147,9 +1165,14 @@ export class World {
   private tick(): void {
     const delta = Math.min(this.clock.getDelta(), 0.1)
 
+    const immersive = this.xr.presenting
+    if (immersive) this.xr.beforePhysics(delta)
     this.characterController.update(delta)
+    if (immersive) this.xr.afterPhysics(performance.now())
 
-    const firstPerson = this.cameraController.isFirstPerson
+    // In a headset the camera IS the user's head, so the avatar stays hidden
+    // (no body between the eyes and the floor) and the orbit camera is not run.
+    const firstPerson = immersive || this.cameraController.isFirstPerson
     this.localRig.setFirstPerson(firstPerson)
     this.localRig.update(delta)
     this.localChatBubble.update()
@@ -1177,7 +1200,7 @@ export class World {
     for (const view of this.remotes.values()) view.update(delta)
 
     this.cameraController.setHeadHeight(Math.max(0.5, this.localRig.getHeight() - 0.12))
-    this.cameraController.update(delta)
+    if (!immersive) this.cameraController.update(delta)
 
     this.worldManager.update(delta)
     this.worldObjects.update(delta, this.collectNearbyPlayers())
@@ -1246,6 +1269,99 @@ export class World {
     const bytes = await this.soundResolver(cid)
     if (!bytes || this.disposed) return
     this.worldObjects.playOneShot(objectId, bytes)
+  }
+
+  /** Immersive (WebXR) controller: enter/exit, comfort settings. The HUD button reaches it through xr/xrHost. */
+  get immersive(): XrManager {
+    return this.xr
+  }
+
+  /** Subscribes to the local VR user's head/hand pose (~18 Hz while presenting; `active:false` once on leaving VR). */
+  onLocalPose(cb: (p: XrPose) => void): void {
+    this.poseListeners.push(cb)
+  }
+
+  /** A peer's MSG_POSE (or its end marker): drives that avatar's head and arms until it ends or times out. */
+  updateRemotePose(id: string, pose: XrPose): void {
+    this.remotes.get(id)?.applyPose(pose)
+  }
+
+  private createXrHost(): XrHost {
+    return {
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      localRoot: this.localRoot,
+      setDrive: (d) => this.characterController.setXrDrive(d),
+      heading: () => this.characterController.heading,
+      groundAt: (x, z, fromY) => {
+        // Same surfaces the character controller stands on: the y=0 floor and placed box tops, never one above the arc.
+        let best = 0
+        if (fromY < 0) return null
+        for (const top of boxTopsAt(x, z, this.worldObjects.walkableBoxes())) {
+          if (top <= fromY && top > best) best = top
+        }
+        return best
+      },
+      teleport: (x, y, z) => this.setLocalPose({ x, y, z, ry: this.characterController.heading }),
+      interact: (ray) => {
+        if (!this.hasActiveObjects || this.objectEditor.isEnabled) return
+        const hit = this.worldObjects.raycast(ray)
+        if (hit) this.scriptRuntime.interact(hit, this.localProfileName)
+      },
+      sendPose: (p) => {
+        for (const cb of this.poseListeners) cb(p)
+      },
+      presentChanged: (presenting) => {
+        // The body would sit between the eyes and the floor; remote viewers still see it.
+        this.localRig.root.visible = !presenting
+        if (presenting) return
+        // Back to the page: three restored the drawing buffer, but a resize may
+        // have been skipped meanwhile, and the camera still carries the XR projection.
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+        this.handleResize()
+        this.cameraController.update(1)
+      },
+    }
+  }
+
+  private installXrDebug(): void {
+    if (!vrsnsDebug) return
+    const w = this
+    vrsnsDebug.xr = {
+      get presenting() { return w.xr.presenting },
+      get sentPoses() { return w.xr.sentPoses },
+      // Only peers whose pose is live: cleared by the end marker AND by the receiver-side timeout.
+      get remotePoses() {
+        const out: Record<string, XrPose> = {}
+        for (const [id, view] of w.remotes) {
+          const p = view.lastPose
+          if (p) out[id] = p
+        }
+        return out
+      },
+      get rig() { return w.xr.rigDebug() },
+      get moveMode() { return w.xr.moveMode },
+      get turnMode() { return w.xr.turnMode },
+      remoteAvatar: (id: string) => {
+        const view = w.remotes.get(id)
+        if (!view) return null
+        const p = view.renderedPoints()
+        const pt = (v: THREE.Vector3 | null) => (v ? { x: v.x, y: v.y, z: v.z } : null)
+        return { head: pt(p.head), left: pt(p.left), right: pt(p.right) }
+      },
+    }
+  }
+
+  /** The ears all spatial sound is heard from; it rides the camera, so it follows a headset too. */
+  get voiceListener(): THREE.AudioListener {
+    return this.audioListener
+  }
+
+  /** Where a peer's voice comes from (their eye line, as rendered this frame), or null for an unknown peer. */
+  remoteVoicePosition(id: string): Vec3 | null {
+    const view = this.remotes.get(id)
+    return view ? eyePosition(view.root.position, view.eyeHeight()) : null
   }
 
   /**
@@ -1372,6 +1488,10 @@ export class World {
   }
 
   private handleResize(): void {
+    // three resizes the drawing buffer to the headset's framebuffer for the
+    // session and restores the old size itself on exit; touching it here would
+    // corrupt that. presentChanged(false) calls us again once we are back on the page.
+    if (this.xr.presenting) return
     const container = this.canvas.parentElement ?? this.canvas
     const width = Math.max(1, container.clientWidth)
     const height = Math.max(1, container.clientHeight)

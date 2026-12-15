@@ -7,6 +7,8 @@ import type { PlayerProfile, PlayerState } from '../shared/types'
 import { AvatarRig } from './AvatarRig'
 import { normalizeAngle, shortestAngleDelta } from './CharacterController'
 import { CharacterStateMachine } from './stateMachine'
+import type { XrPose } from '../net/protocol'
+import { RemotePoseTracker } from '../xr/remotePose'
 import { BUBBLE_GAP_ABOVE_TAG, ChatBubble, NameTag } from './overheadSprites'
 
 const POSITION_FOLLOW = 12
@@ -26,12 +28,16 @@ export class RemotePlayerView {
   private targetYaw = 0
   private currentYaw = 0
   private hasSynced = false
+  /** Smoothed MSG_POSE of a peer in VR; carries no weight (so no effect) for everyone else. */
+  private readonly pose = new RemotePoseTracker()
+  private readonly debugPoints = { head: new THREE.Vector3(), left: new THREE.Vector3(), right: new THREE.Vector3() }
 
   constructor(profile: PlayerProfile) {
     this.root = new THREE.Group()
     this.rig = new AvatarRig(profile.color)
     this.root.add(this.rig.root)
     this.stateMachine = new CharacterStateMachine(this.rig)
+    this.rig.setImmersivePose(this.pose)
     this.nameTag = new NameTag()
     this.chatBubble = new ChatBubble()
     this.root.add(this.nameTag.sprite)
@@ -78,6 +84,26 @@ export class RemotePlayerView {
     }
   }
 
+  /** A peer's head/hand pose (or its end marker); update() eases it in/out. */
+  applyPose(p: XrPose): void {
+    this.pose.receive(p, performance.now())
+  }
+
+  /** Latest pose as received (debug hook), or null when none is live. */
+  get lastPose(): XrPose | null {
+    return this.pose.last
+  }
+
+  /** World positions of head/hands as RENDERED this frame (debug hook); null = not shown. */
+  renderedPoints(): { head: THREE.Vector3 | null; left: THREE.Vector3 | null; right: THREE.Vector3 | null } {
+    const shown = this.rig.getRenderedPoints(this.debugPoints)
+    return {
+      head: shown.head ? this.debugPoints.head : null,
+      left: shown.left ? this.debugPoints.left : null,
+      right: shown.right ? this.debugPoints.right : null,
+    }
+  }
+
   showChatBubble(text: string): void {
     this.chatBubble.show(text)
   }
@@ -92,6 +118,7 @@ export class RemotePlayerView {
     )
     this.rig.root.rotation.set(0, this.currentYaw, 0)
 
+    this.pose.update(delta, performance.now())
     this.rig.update(delta)
     this.chatBubble.update()
 

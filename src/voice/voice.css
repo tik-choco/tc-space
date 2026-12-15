@@ -1,0 +1,144 @@
+/* Participant voice panel (opened from the HUD peer pill) and the sound-blocked hint. */
+button.peer-pill {
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.peer-pill[aria-expanded='true'] {
+  border-color: var(--accent-line);
+}
+
+.voice-panel {
+  position: absolute;
+  inset-block-start: calc(100% + var(--sp-2));
+  inset-inline-start: 0;
+  inline-size: min(22rem, calc(100vw - 2 * var(--sp-3) - var(--sa-l) - var(--sa-r)));
+  max-block-size: min(26rem, calc(100dvh - 11rem));
+  overflow-y: auto;
+  padding: var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--glass-2);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(var(--blur));
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  pointer-events: auto;
+  z-index: 20;
+}
+.voice-panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-block-end: var(--sp-2);
+}
+.voice-panel-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 0.9rem;
+}
+.voice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.voice-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.25rem var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  font-size: 0.82rem;
+}
+/* Speaking is the ring AND the "Speaking" text/icon, never colour alone. */
+.voice-row[data-speaking='true'] {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+}
+.voice-row[data-muted='true'] .voice-name {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.voice-dot {
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+.voice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.voice-name small {
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.voice-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+.voice-row input[type='range'] {
+  grid-column: 2 / 4;
+  inline-size: 100%;
+  min-block-size: 1.75rem;
+  accent-color: var(--accent);
+}
+.voice-pct {
+  grid-column: 4;
+  inline-size: 2.6rem;
+  text-align: end;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.voice-row > .voice-btn {
+  grid-column: 4;
+  grid-row: 1;
+}
+.voice-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--glass-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 0.3rem 0.7rem;
+  min-block-size: 2rem;
+  cursor: pointer;
+}
+.voice-btn[aria-pressed='true'] {
+  border-color: var(--accent-line);
+  background: var(--accent-tint-strong);
+}
+.voice-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2rem;
+  padding: 0.3rem;
+}
+.voice-note {
+  margin: var(--sp-2) 0 0;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.voice-blocked {
+  position: absolute;
+  inset-block-start: calc(var(--sa-t) + 3.4rem);
+  inset-inline-start: calc(var(--sa-l) + var(--sp-3));
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-color: var(--accent-line);
+  z-index: 15;
+}

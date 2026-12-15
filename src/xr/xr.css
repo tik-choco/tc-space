@@ -1,0 +1,29 @@
+/* HUD button that enters/leaves immersive VR (see XrToggle.tsx). Reuses the
+   .hud-pill look; lit with the accent while presenting. */
+.xr-toggle {
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+.xr-toggle:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent-line);
+}
+.xr-toggle[aria-pressed='true'] {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  background: var(--accent-tint-strong);
+}
+.xr-toggle:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.xr-error {
+  max-width: 18rem;
+  font-size: 0.78rem;
+  color: #c0392b;
+}

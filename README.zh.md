@@ -11,7 +11,7 @@ TC Space 是一个使用可公开发布的素材搭建的 P2P 元宇宙，也是
 - 使用 mistlib（P2P/WASM）同步玩家状态，并提供文字聊天和语音聊天。
 - 行走和奔跑使用项目原创的动作片段，待机、跳跃和下落动画由代码生成。默认头像由基本几何体组成。
 - 兼容 tc-storage，可读取快照中的引用并通过 CID 获取 VRM 数据。VRM、个人资料和 DID 遵循共享数据契约。
-- 渲染循环使用 `renderer.setAnimationLoop`，为后续支持 WebXR 做准备。
+- 渲染循环使用 `renderer.setAnimationLoop`，与 WebXR VR 模式共用（详见[英文说明](README.md#immersive-vr)）。
 
 ## 项目定位
 

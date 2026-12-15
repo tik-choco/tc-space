@@ -52,7 +52,9 @@ import { extractVrmThumbnail } from '../world/vrmLoader'
 import { RoomSession } from '../net/RoomSession'
 import { OBJECT_NAME_MAX_LEN, ROOM_ID_RE } from '../net/protocol'
 import { DiscoverySession, type DiscoveredRoom } from '../net/DiscoverySession'
-import { RemoteAudioSink } from './remoteAudio'
+import { RemoteAudioSink, attachVoiceDebug, type VoiceSnapshot } from './remoteAudio'
+import { getVoiceSetting } from '../voice/voiceSettings'
+import type { VoiceUi } from '../voice/types'
 import { vrsnsDebug } from '../lib/debugHook'
 import { loadRoomVisibility, saveRoomVisibility } from './roomVisibility'
 import {
@@ -138,6 +140,7 @@ export type SessionApi = {
   messages: ChatMessage[]
   avatarThumbs: Readonly<Record<string, string>>
   micState: MicState
+  voice: VoiceUi
   profile: PlayerProfile
   inviteUrl: string
   // discovery (public room gossip lobby)
@@ -605,10 +608,18 @@ function sameScriptProblems(a: Map<string, ScriptError[]>, b: Map<string, Script
   return true
 }
 
+const EMPTY_VOICE: VoiceSnapshot = { blocked: false, selfSpeaking: false, voices: {} }
+
 export function useSession(): SessionApi {
   const worldRef = useRef<World | null>(null)
   const sessionRef = useRef<RoomSession | null>(null)
   const audioRef = useRef<RemoteAudioSink | null>(null)
+  // Who is in the room, for the voice panel (the sink only knows who has a track).
+  const voicePeersRef = useRef(new Map<string, { name: string; color: string }>())
+  const [voiceView, setVoiceView] = useState<VoiceSnapshot>(EMPTY_VOICE)
+  /** What the last toggleMic asked for, and which call is newest (see toggleMic). */
+  const micWantRef = useRef(false)
+  const micSeqRef = useRef(0)
   const profileRef = useRef<PlayerProfile>(loadLocalProfile())
   /** Who is responsible for which placement; its union drives the scene. */
   const objects = useRef(new ObjectRegistry())
@@ -1334,6 +1345,7 @@ export function useSession(): SessionApi {
         if (vrsnsDebug) vrsnsDebug.local = s
         sessionRef.current?.sendState(s)
       })
+      world.onLocalPose((p) => sessionRef.current?.sendPose(p))
       world.onObjectSelected(setSelectedObject)
       world.onObjectEditRequested((id) => editRequestRef.current(id))
       world.onObjectEdited((state) => objectEditedRef.current(state))
@@ -1445,6 +1457,8 @@ export function useSession(): SessionApi {
     (session: RoomSession, audio: RemoteAudioSink, world: World) => {
       session.onPeerJoined = (id) => {
         world.upsertRemotePlayer(id, { name: '...', color: '#8a8f9d' })
+        if (!voicePeersRef.current.has(id)) voicePeersRef.current.set(id, { name: '...', color: '#8a8f9d' })
+        setVoiceView(audio.snapshot())
         setPeerCount(session.peerCount)
         if (vrsnsDebug && !vrsnsDebug.peers.includes(id)) vrsnsDebug.peers.push(id)
       }
@@ -1457,7 +1471,9 @@ export function useSession(): SessionApi {
         // trigger (e.g. a door that opened for them never closes).
         const displayName = world.remoteDisplayName(id)
         world.removeRemotePlayer(id)
+        voicePeersRef.current.delete(id)
         audio.remove(id)
+        setVoiceView(audio.snapshot())
         setPeerCount(session.peerCount)
         if (displayName) world.scriptPlayerLeft(displayName)
         // The world a group built should not empty out as people drift away:
@@ -1479,6 +1495,8 @@ export function useSession(): SessionApi {
       }
       session.onPeerProfile = (id, p) => {
         world.upsertRemotePlayer(id, p)
+        voicePeersRef.current.set(id, { name: p.name, color: p.color })
+        setVoiceView(audio.snapshot())
         const previous = remoteAvatarCids.current.get(id)
         if (previous?.cid === p.avatarCid) return
         if (previous) world.clearRemoteAvatar(id)
@@ -1503,6 +1521,12 @@ export function useSession(): SessionApi {
         remotePositions.current.set(id, { x: s.x, y: s.y, z: s.z })
         if (vrsnsDebug) vrsnsDebug.states[id] = s
       }
+      session.onMicEnded = () => {
+        micWantRef.current = false
+        audio.setLocalMic(null)
+        setMicState('error')
+      }
+      session.onRemotePose = (id, pose) => world.updateRemotePose(id, pose)
       session.onChat = (m) => {
         pushMessage(m)
         world.showChatBubble(m.fromId, m.text)
@@ -1722,8 +1746,20 @@ export function useSession(): SessionApi {
           session.leave()
           return
         }
-        const audio = new RemoteAudioSink()
+        const audio = new RemoteAudioSink({
+          audio: () => {
+            try {
+              const listener = world.voiceListener
+              return { context: listener.context, input: listener.getInput() }
+            } catch {
+              return null
+            }
+          },
+          position: (id) => world.remoteVoicePosition(id),
+        })
         audioRef.current = audio
+        audio.subscribe(() => setVoiceView(audio.snapshot()))
+        attachVoiceDebug(audio)
         wireSession(session, audio, world)
         sessionRef.current = session
         setPeerCount(session.peerCount)
@@ -1773,6 +1809,11 @@ export function useSession(): SessionApi {
     sessionRef.current = null
     audioRef.current?.dispose()
     audioRef.current = null
+    voicePeersRef.current.clear()
+    setVoiceView(EMPTY_VOICE)
+    // A mic request still pending belongs to the session just closed.
+    micWantRef.current = false
+    micSeqRef.current++
     // Reset shared world state so the next room starts clean. The room's world
     // has been autosaved on every change, so nothing is lost by dropping it.
     activeRoomIdRef.current = ''
@@ -1887,14 +1928,29 @@ export function useSession(): SessionApi {
     [pushMessage],
   )
 
+  // The wanted state lives in a ref, not in the micState closure: a second
+  // press (V key) while the permission prompt is open used to read a stale
+  // 'pending' and ask for "on" again instead of flipping back.
   const toggleMic = useCallback(async () => {
     const session = sessionRef.current
     if (!session) return
-    const next = micState !== 'on'
+    const seq = ++micSeqRef.current
+    const next = !micWantRef.current
+    micWantRef.current = next
     setMicState('pending')
-    await session.setMicEnabled(next)
-    setMicState(session.micState === 'error' ? 'error' : next ? 'on' : 'off')
-  }, [micState])
+    try {
+      await session.setMicEnabled(next)
+    } catch (err) {
+      console.debug('[voice] mic toggle failed', err)
+    }
+    // Left (or switched) rooms while the prompt was open: this result is for a dead session.
+    if (sessionRef.current !== session) return
+    const failed = session.micState === 'error'
+    if (failed) micWantRef.current = false // so the next press retries "on"
+    audioRef.current?.setLocalMic(session.micMediaStream)
+    if (seq !== micSeqRef.current) return // a newer press owns the state
+    setMicState(failed ? 'error' : next ? 'on' : 'off')
+  }, [])
 
   const setInputEnabled = useCallback((enabled: boolean) => {
     worldRef.current?.setInputEnabled(enabled)
@@ -3486,6 +3542,21 @@ export function useSession(): SessionApi {
     messages,
     avatarThumbs,
     micState,
+    voice: {
+      rows: [...voicePeersRef.current].map(([id, p]) => {
+        const setting = getVoiceSetting(id)
+        const live = voiceView.voices[id]
+        return { id, name: p.name, color: p.color, speaking: !!live?.speaking, volume: setting.volume, muted: setting.muted, hasVoice: !!live }
+      }),
+      selfSpeaking: voiceView.selfSpeaking,
+      blocked: voiceView.blocked,
+      setVolume: (id, volume) => audioRef.current?.setVolume(id, volume),
+      setMuted: (id, muted) => audioRef.current?.setMuted(id, muted),
+      muteAll: (muted) => {
+        for (const id of voicePeersRef.current.keys()) audioRef.current?.setMuted(id, muted)
+      },
+      resume: () => audioRef.current?.resume(),
+    },
     profile,
     inviteUrl,
     discoveredRooms,

@@ -50,6 +50,7 @@ import {
   MSG_NPC_SPEECH,
   MSG_OBJ_STATE,
   MSG_OBJECTS,
+  MSG_POSE,
   MSG_PROFILE,
   MSG_STATE,
   MSG_STATE_REQ,
@@ -64,7 +65,7 @@ import {
 // Type-only, so it stays a separate import (verbatimModuleSyntax) from the
 // MSG_EVENT/MSG_INPUT kind constants pulled from the same module above.
 import type { ScriptEffect } from './protocol'
-import type { NpcSpeechMessage } from './protocol'
+import type { NpcSpeechMessage, XrPose } from './protocol'
 
 /** App prefix keeps our rooms from colliding with other mistlib apps. */
 const ROOM_PREFIX = 'tc-vrsns2/'
@@ -130,6 +131,10 @@ export class RoomSession {
   onObjectStates: ((fromId: string, states: ObjectState[]) => void) | null = null
   /** A completed owner-synthesized NPC clip is ready in the shared content store. */
   onNpcSpeech: ((fromId: string, speech: NpcSpeechMessage) => void) | null = null
+  /** Our mic died on its own (unplugged, permission revoked); micState is already 'error'. */
+  onMicEnded: (() => void) | null = null
+  /** A peer's immersive head/hand pose (or its end marker) — see MSG_POSE. Live-only: not replayed to newcomers. */
+  onRemotePose: ((fromId: string, pose: XrPose) => void) | null = null
 
   private readonly node: MistNode
   private profile: PlayerProfile
@@ -187,6 +192,11 @@ export class RoomSession {
     return currentNodeId()
   }
 
+  /** Our own capture, so the UI can show "you are speaking". Null until the mic was first enabled. */
+  get micMediaStream(): MediaStream | null {
+    return this.micStream
+  }
+
   get micState(): MicState {
     return this.micStateValue
   }
@@ -232,6 +242,12 @@ export class RoomSession {
   }
 
   // --- outbound ------------------------------------------------------------
+
+  /** Broadcasts a presenting player's head/hand pose (unreliable, ~15-20 Hz; `active:false` is the end marker). */
+  sendPose(pose: XrPose): void {
+    if (this.closed) return
+    this.broadcast(encode({ kind: MSG_POSE, pose }), DELIVERY_UNRELIABLE)
+  }
 
   /**
    * Broadcasts a state snapshot (unreliable). Called continuously at ~10 Hz —
@@ -469,6 +485,12 @@ export class RoomSession {
       this.micStream = stream
       this.micTrack = this.node.registerLocalTrack(MIC_TRACK_ID, track, { publish: true })
       this.micStateValue = 'on'
+      track.addEventListener('ended', () => {
+        if (this.closed || this.micStream !== stream) return
+        this.stopMic()
+        this.micStateValue = 'error'
+        this.onMicEnded?.()
+      })
     } catch (err) {
       console.debug('[net] mic capture/publish failed', err)
       this.stopMic()
@@ -540,6 +562,8 @@ export class RoomSession {
     this.onScriptInputs = null
     this.onObjectStates = null
     this.onNpcSpeech = null
+    this.onRemotePose = null
+    this.onMicEnded = null
   }
 
   // --- inbound ---------------------------------------------------------------
@@ -668,6 +692,11 @@ export class RoomSession {
           cid: msg.cid,
           mime: msg.mime,
         })
+        break
+      }
+      case MSG_POSE: {
+        this.touchPeer(fromId)
+        this.onRemotePose?.(fromId, msg.pose)
         break
       }
       case MSG_STATE_REQ: {

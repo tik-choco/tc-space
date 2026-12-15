@@ -19,6 +19,7 @@ import {
   Drama,
 } from 'lucide-preact'
 import { useTranslation } from '../i18n'
+import { XrToggle } from '../xr/XrToggle'
 import type { TranslationKey } from '../i18n'
 import { editableObjectCount, type GameOverlayProps } from './uiContract'
 import { BehaviourDialog } from './BehaviourDialog'
@@ -38,6 +39,7 @@ import { EditToolbar } from './EditToolbar'
 import { GraphEditor } from './GraphEditor'
 import { NpcLinesDialog } from './NpcLinesDialog'
 import { MobileControls } from './MobileControls'
+import { VOICE_PANEL_ID, VoiceBlockedHint, VoicePanel } from '../voice/VoicePanel'
 import { ScriptWindowsHost } from './ScriptWindowsHost'
 import { AvatarPanel } from './panels/AvatarPanel'
 import { WorldPanel } from './panels/WorldPanel'
@@ -93,6 +95,7 @@ export function GameOverlay(props: GameOverlayProps) {
   const { t } = useTranslation()
   const [roomHintDismissed, setRoomHintDismissed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false)
   const [panel, setPanel] = useState<PanelId | 'room-invite' | null>(null)
   const [chatFocus, setChatFocus] = useState(0)
   const [chatFocused, setChatFocused] = useState(false)
@@ -636,10 +639,30 @@ export function GameOverlay(props: GameOverlayProps) {
       {/* Top HUD */}
       <div class="hud-top">
         <div class="hud-cluster">
-          <div class="hud-pill peer-pill">
+          <button
+            type="button"
+            class="hud-pill peer-pill"
+            aria-expanded={voicePanelOpen}
+            aria-controls={VOICE_PANEL_ID}
+            title={t('voice.open')}
+            onClick={() => setVoicePanelOpen(!voicePanelOpen)}
+            // Enter/Space/V on the focused pill must not reach the game's key handlers.
+            onKeyDown={(e) => e.stopPropagation()}
+            onKeyUp={(e) => e.stopPropagation()}
+          >
             <Users size={15} aria-hidden="true" />
             <span>{t('hud.peers', { count: props.peerCount + 1 })}</span>
-          </div>
+          </button>
+          {voicePanelOpen && (
+            <VoicePanel
+              voice={props.voice}
+              micState={micState}
+              selfName={props.profile.name}
+              selfColor={props.profile.color}
+              onClose={() => setVoicePanelOpen(false)}
+              onFocusChange={props.onChatFocusChange}
+            />
+          )}
           <button
             type="button"
             class={voiceClass}
@@ -655,6 +678,7 @@ export function GameOverlay(props: GameOverlayProps) {
             </span>
             <span class="voice-label">{voiceLabel}</span>
           </button>
+          <XrToggle onToggleMic={props.onToggleMic} />
           {/* The direct way into object editing (the other two are a
               right-click / long press on the object itself, and the Objects
               panel's button). Hidden outright when there is nothing to edit:
@@ -693,6 +717,8 @@ export function GameOverlay(props: GameOverlayProps) {
           <Menu size={20} aria-hidden="true" />
         </button>
       </div>
+
+      {props.voice.blocked && <VoiceBlockedHint onResume={props.voice.resume} />}
 
       {(props.peerCount === 0 || props.showFriendInvite) && !roomHintDismissed && (
         <div

@@ -28,6 +28,9 @@ const MOBILE_DEADZONE = 0.08
  */
 export type GroundTopsProvider = (x: number, z: number) => number[]
 
+/** Headset-driven movement for setXrDrive: world velocity (m/s), body heading, jump held. */
+export type XrDrive = { vx: number; vz: number; yaw: number; jump: boolean }
+
 export class CharacterController {
   private keys = { forward: false, backward: false, left: false, right: false, shift: false, space: false }
   // `crouching` is a TOGGLE (flips on the C key's down-edge, stays flipped
@@ -49,6 +52,7 @@ export class CharacterController {
   private mobileSprint = false
   private mobileJump = false
   private velocity = new THREE.Vector3()
+  private xrDrive: XrDrive | null = null
   private grounded = true
   private enabled = true
   private yaw = 0
@@ -134,6 +138,17 @@ export class CharacterController {
     this.boxCollidersAt = provider
   }
 
+  /**
+   * Immersive mode: while set, the keyboard/touch movement is ignored and the
+   * given world-space velocity (m/s), body heading and jump are used instead,
+   * still going through the same box collision and grounding. null = normal.
+   * The object is read live each update, so the XR layer can mutate one
+   * instance per frame without allocating.
+   */
+  setXrDrive(drive: XrDrive | null): void {
+    this.xrDrive = drive
+  }
+
   /** Virtual-joystick vector from the mobile UI: x = strafe, y = +forward, each -1..1. */
   setMobileMove(x: number, y: number): void {
     if (!this.enabled) return
@@ -193,12 +208,20 @@ export class CharacterController {
     move.z -= this.mobileY
 
     const cameraYaw = this.cameraController.getRotation().y
-    const moving = move.lengthSq() > 1e-4
+    const xr = this.xrDrive
+    // Headset: above 0.2 m/s counts as walking (head tremor must not trigger the walk animation).
+    const moving = xr ? xr.vx * xr.vx + xr.vz * xr.vz > 0.04 : move.lengthSq() > 1e-4
     // Sprint is ignored while crouched — no crouch-sprint state (design call, R10).
-    const sprinting = !this.crouching && (this.keys.shift || this.mobileSprint)
+    const sprinting = !xr && !this.crouching && (this.keys.shift || this.mobileSprint)
 
     let targetYaw = this.yaw
-    if (moving) {
+    if (xr) {
+      // Headset: the XR layer already decided the world-space velocity (stick
+      // + physical walking) and the body heading; this class only collides.
+      this.velocity.x = xr.vx
+      this.velocity.z = xr.vz
+      targetYaw = xr.yaw
+    } else if (moving) {
       move.normalize()
       move.applyEuler(new THREE.Euler(0, cameraYaw, 0))
       const speed = this.crouching ? CROUCH_SPEED : sprinting ? SPRINT_SPEED : WALK_SPEED
@@ -211,16 +234,17 @@ export class CharacterController {
       this.velocity.z = 0
     }
     // In first person, always face where the camera looks.
-    if (this.cameraController.isFirstPerson) targetYaw = cameraLookHeading(cameraYaw)
+    if (!xr && this.cameraController.isFirstPerson) targetYaw = cameraLookHeading(cameraYaw)
 
-    const turnStep = 1 - Math.exp(-TURN_RATE * delta)
+    // The headset sets the heading outright (it is already smoothed there).
+    const turnStep = xr ? 1 : 1 - Math.exp(-TURN_RATE * delta)
     this.yaw = normalizeAngle(this.yaw + shortestAngleDelta(this.yaw, targetYaw) * turnStep)
     this.root.rotation.set(0, this.yaw, 0)
 
     // Gravity, jumping and grounding. The actual "what's walkable" decision
     // lives in boxGround.ts's groundHeightFor — this just drives this
     // class's own grounded/falling state machine off whatever it returns.
-    const jumpPressed = this.keys.space || this.mobileJump
+    const jumpPressed = this.keys.space || this.mobileJump || (xr?.jump ?? false)
     if (this.grounded && jumpPressed) {
       if (this.crouching) {
         // One key does one thing: jump stands you up instead of jumping.
