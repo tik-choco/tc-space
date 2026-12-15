@@ -183,7 +183,7 @@ export const ja: Dict = {
   'hud.voiceOn': 'ボイスオン',
   'hud.voiceMuted': 'ミュート中',
   'hud.voiceError': 'マイクエラー',
-  'hud.voiceRequesting': 'マイクを要求中…',
+  'hud.voiceRequesting': 'マイクを要求中…（押すと取り消し）',
   'hud.hintMove': '移動',
   'hud.hintChat': 'チャット',
   'hud.hintMic': 'マイク',

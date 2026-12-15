@@ -185,7 +185,7 @@ export const en = {
   'hud.voiceOn': 'Voice on',
   'hud.voiceMuted': 'Voice muted',
   'hud.voiceError': 'Mic error',
-  'hud.voiceRequesting': 'Requesting mic…',
+  'hud.voiceRequesting': 'Requesting mic… (press to cancel)',
   'hud.hintMove': 'Move',
   'hud.hintChat': 'Chat',
   'hud.hintMic': 'Mic',

@@ -1930,7 +1930,8 @@ export function useSession(): SessionApi {
 
   // The wanted state lives in a ref, not in the micState closure: a second
   // press (V key) while the permission prompt is open used to read a stale
-  // 'pending' and ask for "on" again instead of flipping back.
+  // 'pending' and ask for "on" again instead of flipping back. Flipping back
+  // gives the open request up (see setMicEnabled), so a third press retries.
   const toggleMic = useCallback(async () => {
     const session = sessionRef.current
     if (!session) return
@@ -1946,9 +1947,9 @@ export function useSession(): SessionApi {
     // Left (or switched) rooms while the prompt was open: this result is for a dead session.
     if (sessionRef.current !== session) return
     const failed = session.micState === 'error'
-    if (failed) micWantRef.current = false // so the next press retries "on"
     audioRef.current?.setLocalMic(session.micMediaStream)
     if (seq !== micSeqRef.current) return // a newer press owns the state
+    if (failed) micWantRef.current = false // so the next press retries "on"
     setMicState(failed ? 'error' : next ? 'on' : 'off')
   }, [])
 

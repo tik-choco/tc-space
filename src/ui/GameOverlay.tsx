@@ -666,8 +666,7 @@ export function GameOverlay(props: GameOverlayProps) {
           <button
             type="button"
             class={voiceClass}
-            onClick={props.onToggleMic}
-            disabled={micState === 'pending'}
+            onClick={props.onToggleMic} // also while pending: that gives the request up, so it can be retried
             aria-label={voiceLabel}
           >
             {micState === 'on' ? <Mic size={15} aria-hidden="true" /> : <MicOff size={15} aria-hidden="true" />}

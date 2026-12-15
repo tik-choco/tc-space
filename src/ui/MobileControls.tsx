@@ -118,8 +118,8 @@ export function MobileControls({
         )}
         {onToggleMic && (
           <button
-            class={micOn ? 'm-btn m-meta-btn is-on' : 'm-btn m-meta-btn'}
-            aria-label={micOn ? t('hud.voiceOn') : t('hud.voiceMuted')}
+            class={micOn ? 'm-btn m-meta-btn is-on' : micState === 'pending' ? 'm-btn m-meta-btn is-pending' : 'm-btn m-meta-btn'}
+            aria-label={micOn ? t('hud.voiceOn') : micState === 'pending' ? t('hud.voiceRequesting') : t('hud.voiceMuted')}
             onClick={onToggleMic}
           >
             {micOn ? <Mic size={22} aria-hidden="true" /> : <MicOff size={22} aria-hidden="true" />}

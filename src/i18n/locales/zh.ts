@@ -183,7 +183,7 @@ export const zh: Dict = {
   'hud.voiceOn': '语音已开',
   'hud.voiceMuted': '已静音',
   'hud.voiceError': '麦克风错误',
-  'hud.voiceRequesting': '正在请求麦克风…',
+  'hud.voiceRequesting': '正在请求麦克风…（点击取消）',
   'hud.hintMove': '移动',
   'hud.hintChat': '聊天',
   'hud.hintMic': '麦克风',

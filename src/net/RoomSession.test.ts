@@ -699,3 +699,76 @@ describe('avatar distribution', () => {
     expect(decode(frame.bytes)).toEqual({ kind: MSG_PROFILE, profile: PROFILE })
   })
 })
+
+describe('mic capture the browser does not answer', () => {
+  const makeStream = () => {
+    const track = Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, readyState: 'live' })
+    return { track, stream: { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream }
+  }
+  let answers: Array<{ resolve: (s: MediaStream) => void; reject: (err: Error) => void }>
+  let capture: ReturnType<typeof vi.spyOn>
+  let register: ReturnType<typeof vi.spyOn>
+  const flush = () => vi.advanceTimersByTimeAsync(0)
+
+  beforeEach(() => {
+    answers = []
+    capture = vi.spyOn(fakeNode, 'createLocalMedia').mockImplementation(
+      () => new Promise<never>((resolve, reject) => {
+        answers.push({ resolve: resolve as unknown as (s: MediaStream) => void, reject })
+      }),
+    )
+    register = vi.spyOn(fakeNode, 'registerLocalTrack').mockImplementation(((_id: string, track: unknown) => track) as never)
+  })
+  afterEach(() => {
+    session.leave()
+    vi.restoreAllMocks()
+  })
+
+  it('can be given up and asked again', async () => {
+    const first = session.setMicEnabled(true)
+    await flush()
+    await session.setMicEnabled(false)
+    await first
+    expect(session.micState).toBe('off')
+
+    const second = session.setMicEnabled(true)
+    await flush()
+    expect(capture).toHaveBeenCalledTimes(2)
+    const { track, stream } = makeStream()
+    answers[1].resolve(stream)
+    await second
+    expect(session.micState).toBe('on')
+    expect(session.micMediaStream).toBe(stream)
+
+    // The first request is answered after all: its track is closed, ours stays.
+    const late = makeStream()
+    answers[0].resolve(late.stream)
+    await flush()
+    expect(late.track.stop).toHaveBeenCalled()
+    expect(track.stop).not.toHaveBeenCalled()
+    expect(register).toHaveBeenCalledTimes(1)
+  })
+
+  it('never asks when "off" follows before the request started', async () => {
+    const on = session.setMicEnabled(true)
+    const off = session.setMicEnabled(false)
+    await Promise.all([on, off])
+    expect(capture).not.toHaveBeenCalled()
+    expect(session.micState).toBe('off')
+  })
+
+  it('ignores a refusal of a request already given up, and reports one that was not', async () => {
+    void session.setMicEnabled(true)
+    await flush()
+    await session.setMicEnabled(false)
+    answers[0].reject(new Error('late'))
+    await flush()
+    expect(session.micState).toBe('off')
+
+    const again = session.setMicEnabled(true)
+    await flush()
+    answers[1].reject(new Error('refused'))
+    await again
+    expect(session.micState).toBe('error')
+  })
+})

@@ -24,9 +24,9 @@ export async function waitFor(page, fn, arg, what, timeoutMs = 30_000) {
 /**
  * Runs `body({ browser, newPlayer, shots, save })` against `--url <base>`, or
  * against dist/ previewed on `port` (run `npm run build` first). Any uncaught
- * page error fails the run.
+ * page error fails the run, except one matching `tolerate`, which the caller counts itself.
  */
-export async function runRoomCheck({ name, port, args = [] }, body) {
+export async function runRoomCheck({ name, port, args = [], tolerate = null }, body) {
   const urlArg = process.argv.indexOf('--url')
   const base = urlArg >= 0 ? process.argv[urlArg + 1] : `http://127.0.0.1:${port}`
   const shots = process.env.E2E_SHOTS_DIR ?? path.join(tmpdir(), `tc-space-e2e-${name}`)
@@ -62,6 +62,7 @@ export async function runRoomCheck({ name, port, args = [] }, body) {
       for (const script of init) await ctx.addInitScript(script)
       const page = await ctx.newPage()
       page.on('pageerror', (err) => {
+        if (tolerate?.test(String(err))) return
         pageErrors.push(`[${tag}] ${String(err).slice(0, 300)}`)
         log(pageErrors.at(-1))
       })

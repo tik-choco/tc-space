@@ -167,6 +167,10 @@ export class RoomSession {
   private micStateValue: MicState = 'off'
   /** Serializes setMicEnabled() calls so a rapid on/off can't race getUserMedia. */
   private micOp: Promise<void> = Promise.resolve()
+  /** Newest setMicEnabled() call; a queued "on" that is no longer it is skipped. */
+  private micSeq = 0
+  /** Stops waiting for a getUserMedia() the browser has not answered yet; null when none is open. */
+  private abandonCapture: (() => void) | null = null
 
   private constructor(node: MistNode, profile: PlayerProfile) {
     this.node = node
@@ -440,9 +444,16 @@ export class RoomSession {
   // renegotiation) — but via a fixed registerLocalTrack('mic') id instead of
   // its addLocalStream, so toggling/cleanup addresses one stable track id.
 
-  /** On first enable captures + publishes the mic; afterwards toggles it warm. */
+  /**
+   * On first enable captures + publishes the mic; afterwards toggles it warm.
+   * "Off" does not wait for a capture the browser never answers (an ignored
+   * prompt, a stuck audio service): it gives that request up, so the next "on"
+   * asks again instead of queueing behind it forever.
+   */
   async setMicEnabled(on: boolean): Promise<void> {
-    this.micOp = this.micOp.then(() => this.applyMicEnabled(on))
+    const seq = ++this.micSeq
+    if (!on) this.abandonCapture?.()
+    this.micOp = this.micOp.then(() => (on && seq !== this.micSeq ? undefined : this.applyMicEnabled(on)))
     return this.micOp
   }
 
@@ -475,9 +486,16 @@ export class RoomSession {
     }
 
     try {
-      const stream = await this.node.createLocalMedia({ audio: true, video: false })
-      if (this.closed) {
-        for (const track of stream.getTracks()) track.stop()
+      const capture = this.node.createLocalMedia({ audio: true, video: false })
+      const abandoned = new Promise<null>((resolve) => {
+        this.abandonCapture = () => resolve(null)
+      })
+      const stream = await Promise.race([capture, abandoned]).finally(() => {
+        this.abandonCapture = null
+      })
+      if (!stream || this.closed) {
+        // An answer that comes after all must not leave the mic open.
+        capture.then((late) => late.getTracks().forEach((track) => track.stop()), () => {})
         return
       }
       const track = stream.getAudioTracks()[0]
