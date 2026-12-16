@@ -35,6 +35,7 @@
     "test:e2e:flows": "node scripts/e2e-flows.mjs",
     "test:e2e:immersive": "node scripts/e2e-immersive.mjs",
     "test:e2e:mic": "node scripts/e2e-mic.mjs",
+    "test:e2e:room-size": "node scripts/e2e-room-size.mjs",
     "test:e2e:newcomers": "node scripts/e2e-newcomers.mjs",
     "test:e2e:rejoin": "node scripts/e2e-rejoin.mjs",
     "test:e2e:voice": "node scripts/e2e-voice.mjs",
