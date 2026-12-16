@@ -136,6 +136,21 @@ export const MSG_NPC_SPEECH = 0x0c
  * xr/remotePose.ts), so a lost end marker cannot leave arms stuck.
  */
 export const MSG_POSE = 0x0d
+/**
+ * "I have left the room you know me from" — no body. Sent to each person of
+ * that room over the discovery lobby, the one link to them that outlives the
+ * room (see RoomSession.leave). It names no room: a lobby link may be relayed,
+ * and a private room's id is a secret.
+ */
+export const MSG_LEAVE = 0x0e
+/** "I am speaking right now" — no body, about once a second to the room (DELIVERY_UNRELIABLE). See RoomSession.checkVoices. */
+export const MSG_SPEAKING = 0x0f
+/** "You are speaking and I hear nothing" — no body, to the speaker (DELIVERY_UNRELIABLE). */
+export const MSG_UNHEARD = 0x10
+
+/** Kinds that are nothing but their first byte. */
+type BareKind = typeof MSG_STATE_REQ | typeof MSG_LEAVE | typeof MSG_SPEAKING | typeof MSG_UNHEARD
+const BARE_KINDS: ReadonlySet<number> = new Set<BareKind>([MSG_STATE_REQ, MSG_LEAVE, MSG_SPEAKING, MSG_UNHEARD])
 
 /** One tracked point: position (m) + unit quaternion, in the avatar root frame. */
 export interface XrPoint {
@@ -207,7 +222,7 @@ export type NetMessage =
   | { kind: typeof MSG_STATE; state: PlayerState }
   | { kind: typeof MSG_CHAT; text: string }
   | { kind: typeof MSG_PROFILE; profile: PlayerProfile }
-  | { kind: typeof MSG_STATE_REQ }
+  | { kind: BareKind }
   | { kind: typeof MSG_WORLD; env: WorldEnvironment | null; skybox: Skybox | null }
   | { kind: typeof MSG_OBJECTS; objects: PlacedObject[] }
   | { kind: typeof MSG_ROOM_ANNOUNCE; rooms: RoomAnnounceEntry[] }
@@ -434,6 +449,9 @@ export function encode(msg: NetMessage): Uint8Array {
       body = sanitizeProfile(msg.profile)
       break
     case MSG_STATE_REQ:
+    case MSG_LEAVE:
+    case MSG_SPEAKING:
+    case MSG_UNHEARD:
       body = undefined
       break
     case MSG_WORLD:
@@ -1502,7 +1520,7 @@ export function decode(data: Uint8Array): NetMessage | null {
   }
   const kind = data[0]
 
-  if (kind === MSG_STATE_REQ) return { kind: MSG_STATE_REQ }
+  if (BARE_KINDS.has(kind)) return { kind: kind as BareKind }
 
   const body = parseBody(data)
   if (!body) return null

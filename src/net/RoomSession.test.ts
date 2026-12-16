@@ -10,6 +10,7 @@ import {
   EVENT_PEER_CONNECTED,
   EVENT_PEER_DISCONNECTED,
   EVENT_RAW,
+  EVENT_ROOM_JOINED,
   MEDIA_EVENT_TRACK_ADDED,
   MEDIA_EVENT_TRACK_REMOVED,
 } from '@tik-choco/mistlib-web'
@@ -19,11 +20,14 @@ import {
   MSG_CHAT,
   MSG_EVENT,
   MSG_INPUT,
+  MSG_LEAVE,
   MSG_NPC_SPEECH,
   MSG_OBJ_STATE,
   MSG_PROFILE,
+  MSG_SPEAKING,
   MSG_STATE,
   MSG_STATE_REQ,
+  MSG_UNHEARD,
   type ScriptEffect,
   decode,
   encode,
@@ -195,6 +199,7 @@ vi.mock('../lib/mistNode', () => ({
 }))
 
 // Import AFTER the mocks so RoomSession binds to them.
+import { DISCOVERY_ROOM_ID } from './DiscoverySession'
 import { RoomSession } from './RoomSession'
 
 const PROFILE: PlayerProfile = { name: 'Ada', color: '#12abef' }
@@ -234,7 +239,7 @@ afterEach(() => {
 
 describe('join', () => {
   it('widens the AOI before joining the namespaced room', () => {
-    expect(fakeNode.configs).toEqual([{ aoiRange: 64 }])
+    expect(fakeNode.configs).toEqual([{ aoiRange: 64, connectionMode: 'node_list_proximity' }])
     expect(fakeNode.joinedRooms).toEqual(['tc-vrsns2/lobby'])
   })
 
@@ -459,13 +464,15 @@ describe('outbound sync', () => {
     expect(fakeNode.positions).toHaveLength(2)
   })
 
-  it('gives the overlay real positions only once a room is too big to link everyone', () => {
+  it('gives the overlay the real position but for a small fixed offset, however small the room', () => {
     session.sendState(STATE)
-    expect(fakeNode.positions).toEqual([[0, 0, 0]])
-    for (let i = 0; i < 16; i += 1) fakeNode.eventHandler!(EVENT_OVERLAY, `p${i}`, null)
     vi.advanceTimersByTime(1100)
     session.sendState(STATE)
-    expect(fakeNode.positions.at(-1)).toEqual([1, 0, -2])
+    const [[x, y, z], again] = fakeNode.positions
+    expect(Math.hypot(x - 1, z + 2)).toBeGreaterThan(0)
+    expect(Math.hypot(x - 1, z + 2)).toBeLessThan(0.75)
+    expect(y).toBe(0)
+    expect(again).toEqual([x, y, z])
   })
 
   it('broadcasts chat on the reliable channel', () => {
@@ -806,20 +813,20 @@ describe('who hears whom', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('goes back to the other link when the one being played closes', () => {
+  it('hands over every link with a voice, and takes back the one that closes', () => {
     const [room, lobby] = [makeTrack(), makeTrack()]
     media(MEDIA_EVENT_TRACK_ADDED, 'p1', room)
     media(MEDIA_EVENT_TRACK_ADDED, 'p1', lobby)
     media(MEDIA_EVENT_TRACK_REMOVED, 'p1', lobby)
-    expect(played).toEqual([['p1', room], ['p1', lobby], ['p1', room]])
+    expect(played).toEqual([['p1', [room]], ['p1', [room, lobby]], ['p1', [room]]])
   })
 
-  it('keeps playing the new link when an old one is cleared away', () => {
+  it('keeps the new link when an old one is cleared away', () => {
     const [old, fresh] = [makeTrack(), makeTrack()]
     media(MEDIA_EVENT_TRACK_ADDED, 'p1', old)
     media(MEDIA_EVENT_TRACK_ADDED, 'p1', fresh)
     media(MEDIA_EVENT_TRACK_REMOVED, 'p1', old)
-    expect(played.at(-1)).toEqual(['p1', fresh])
+    expect(played.at(-1)).toEqual(['p1', [fresh]])
   })
 
   it('notices a track that ended without an event', () => {
@@ -828,10 +835,10 @@ describe('who hears whom', () => {
     media(MEDIA_EVENT_TRACK_ADDED, 'p1', lobby)
     lobby.readyState = 'ended'
     vi.advanceTimersByTime(600)
-    expect(played.at(-1)).toEqual(['p1', room])
+    expect(played.at(-1)).toEqual(['p1', [room]])
     room.readyState = 'ended'
     vi.advanceTimersByTime(600)
-    expect(played.at(-1)).toEqual(['p1', null])
+    expect(played.at(-1)).toEqual(['p1', []])
   })
 
   it('does not play somebody from another room, until they come into this one', () => {
@@ -841,9 +848,9 @@ describe('who hears whom', () => {
     expect(played).toEqual([])
     fakeNode.neighbors = ['p1', 'stranger']
     vi.advanceTimersByTime(600)
-    expect(played).toEqual([['stranger', track]])
+    expect(played).toEqual([['stranger', [track]]])
     fakeNode.eventHandler!(EVENT_PEER_DISCONNECTED, 'stranger', null)
-    expect(played.at(-1)).toEqual(['stranger', null])
+    expect(played.at(-1)).toEqual(['stranger', []])
   })
 
   describe('our microphone', () => {
@@ -863,14 +870,125 @@ describe('who hears whom', () => {
       expect(fakeNode.audiences.at(-1)).toEqual(['p1', 'p2'])
     })
 
-    it('waits a moment for somebody who is reloading, then stops sending to them', async () => {
+    const raw = (msg: Parameters<typeof encode>[0], roomId?: string) =>
+      fakeNode.eventHandler!(EVENT_RAW, 'p1', encode(msg), roomId)
+    const state = { kind: MSG_STATE, state: { x: 0, y: 0, z: 0, ry: 0, anim: 'idle' } } as const
+
+    it('stops at once for somebody who drops out, and goes on when they connect again', async () => {
       await turnOn()
       fakeNode.neighbors = []
       fakeNode.eventHandler!(EVENT_PEER_DISCONNECTED, 'p1', null)
-      vi.advanceTimersByTime(5000)
-      expect(fakeNode.audiences).toEqual([['p1']])
-      vi.advanceTimersByTime(6000)
       expect(fakeNode.audiences).toEqual([['p1'], []])
+      fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'p1', null)
+      expect(fakeNode.audiences.at(-1)).toEqual(['p1'])
+    })
+
+    it('stops at once when somebody says in the lobby that they left', async () => {
+      await turnOn()
+      raw({ kind: MSG_LEAVE }, DISCOVERY_ROOM_ID)
+      expect(fakeNode.audiences).toEqual([['p1'], []])
+      expect(session.peerCount).toBe(0)
+    })
+
+    it('does not take leftovers for a return, only what comes later', async () => {
+      await turnOn()
+      fakeNode.neighbors = []
+      fakeNode.eventHandler!(EVENT_PEER_DISCONNECTED, 'p1', null)
+      vi.advanceTimersByTime(300)
+      raw(state)
+      vi.advanceTimersByTime(1500)
+      fakeNode.eventHandler!(EVENT_OVERLAY, 'p1', null)
+      vi.advanceTimersByTime(600)
+      expect(fakeNode.audiences).toEqual([['p1'], []])
+      raw(state)
+      expect(fakeNode.audiences.at(-1)).toEqual(['p1'])
+    })
+
+    it('stops for somebody who is neither linked nor heard from, and goes on when they are', async () => {
+      await turnOn()
+      fakeNode.neighbors = []
+      vi.advanceTimersByTime(1000)
+      expect(fakeNode.audiences).toEqual([['p1']])
+      vi.advanceTimersByTime(1100)
+      expect(fakeNode.audiences).toEqual([['p1'], []])
+      raw(state)
+      vi.advanceTimersByTime(500)
+      expect(fakeNode.audiences.at(-1)).toEqual(['p1'])
+    })
+
+    it('says that we are speaking, only while we are, and not more than about once a second', async () => {
+      let speaking = false
+      session.voice = { speaking: () => speaking, hears: () => true }
+      await turnOn()
+      const said = () => fakeNode.sent.filter((m) => m.kind === MSG_SPEAKING).length
+      vi.advanceTimersByTime(3000)
+      expect(said()).toBe(0)
+      speaking = true
+      vi.advanceTimersByTime(3000)
+      expect(said()).toBe(3)
+      await session.setMicEnabled(false)
+      vi.advanceTimersByTime(3000)
+      expect(said()).toBe(3)
+    })
+
+    it('tells a speaker we do not hear, after the third time', () => {
+      let hears = true
+      session.voice = { speaking: () => false, hears: () => hears }
+      const answers = () => fakeNode.sent.filter((m) => m.kind === MSG_UNHEARD && m.toId === 'p1').length
+      for (let i = 0; i < 5; i++) raw({ kind: MSG_SPEAKING })
+      expect(answers()).toBe(0)
+      hears = false
+      raw({ kind: MSG_SPEAKING })
+      raw({ kind: MSG_SPEAKING })
+      expect(answers()).toBe(0)
+      raw({ kind: MSG_SPEAKING })
+      expect(answers()).toBe(1)
+    })
+
+    it('sends its voice afresh to somebody who does not hear it, the higher id later, and not in a loop', async () => {
+      fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'zz', null) // after SELF_ID; p1 is before it
+      fakeNode.neighbors = ['p1', 'zz']
+      await turnOn()
+      raw({ kind: MSG_UNHEARD })
+      fakeNode.eventHandler!(EVENT_RAW, 'zz', encode({ kind: MSG_UNHEARD }))
+      vi.advanceTimersByTime(5000)
+      const once = [['p1', 'zz'], ['p1'], ['p1', 'zz'], ['zz'], ['p1', 'zz']]
+      expect(fakeNode.audiences).toEqual(once)
+      raw({ kind: MSG_UNHEARD })
+      vi.advanceTimersByTime(3000)
+      expect(fakeNode.audiences).toEqual(once)
+      vi.advanceTimersByTime(8000)
+      raw({ kind: MSG_UNHEARD })
+      vi.advanceTimersByTime(4000)
+      expect(fakeNode.audiences.slice(once.length)).toEqual([['zz'], ['p1', 'zz']])
+    })
+
+    it('tells the people of the room in the lobby when we leave, and nobody else', async () => {
+      fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'p2', null)
+      fakeNode.sent = []
+      session.leave()
+      expect(fakeNode.sent.map((m) => [m.toId, m.kind, m.roomId, m.bytes.length])).toEqual([
+        ['p1', MSG_LEAVE, DISCOVERY_ROOM_ID, 1],
+        ['p2', MSG_LEAVE, DISCOVERY_ROOM_ID, 1],
+      ])
+    })
+
+    it('reaches a room of the engine that was joined after it was turned on', async () => {
+      await turnOn()
+      const calls: string[] = []
+      vi.spyOn(fakeNode, 'registerLocalTrack').mockImplementation(((_id: string, t: unknown) => (calls.push('register'), t)) as never)
+      vi.spyOn(fakeNode, 'publishLocalTrack').mockImplementation(() => void calls.push('publish'))
+      let known = true
+      vi.spyOn(fakeNode, 'setLocalTrackAudience').mockImplementation(((_id: string, ids: string[]) => {
+        if (!known && calls.at(-1) !== 'register') throw new Error('Unknown local track: mic')
+        calls.push(`to ${ids.join()}`)
+      }) as never)
+      fakeNode.eventHandler!(EVENT_ROOM_JOINED, '', null, DISCOVERY_ROOM_ID)
+      expect(calls).toEqual(['register', 'to p1', 'publish'])
+      calls.length = 0
+      known = false
+      raw({ kind: MSG_LEAVE }, DISCOVERY_ROOM_ID)
+      expect(calls).toEqual(['register', 'to ', 'publish'])
     })
 
     it('is not sent at all when its audience cannot be set', async () => {

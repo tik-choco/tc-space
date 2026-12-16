@@ -19,6 +19,7 @@ import {
   EVENT_PEER_CONNECTED,
   EVENT_PEER_DISCONNECTED,
   EVENT_RAW,
+  EVENT_ROOM_JOINED,
   MEDIA_EVENT_TRACK_ADDED,
   MEDIA_EVENT_TRACK_REMOVED,
 } from '@tik-choco/mistlib-web'
@@ -28,6 +29,7 @@ import type {
   MistNode,
 } from '@tik-choco/mistlib-web'
 import { currentNodeId, ensureMistNode, subscribeRoomEvents, toBytes } from '../lib/mistNode'
+import { DISCOVERY_ROOM_ID } from './DiscoverySession'
 import { vrsnsDebug } from '../lib/debugHook'
 import type {
   ChatMessage,
@@ -46,14 +48,17 @@ import {
   MSG_CHAT,
   MSG_EVENT,
   MSG_INPUT,
+  MSG_LEAVE,
   MSG_LOCK,
   MSG_NPC_SPEECH,
   MSG_OBJ_STATE,
   MSG_OBJECTS,
   MSG_POSE,
   MSG_PROFILE,
+  MSG_SPEAKING,
   MSG_STATE,
   MSG_STATE_REQ,
+  MSG_UNHEARD,
   MSG_WORLD,
   ROOM_ID_RE,
   TEXT_MAX_LEN,
@@ -78,13 +83,15 @@ const MIC_TRACK_ID = 'mic'
 // that distance the overlay culls the peer link and sync stops, so it must
 // be widened before joinRoom.
 const AOI_RANGE = 64
-const PRESENCE_INTERVAL_MS = 500
 /**
- * Rooms smaller than this keep every peer linked to every other (mistlib holds
- * up to 30 links), so there is nothing to choose by distance. See sendState.
+ * Link to the nearest people, up to mistlib's limit of 30, whichever way they
+ * stand. The default mode picks by direction instead, and re-picks as people
+ * move or come back, so that somebody who had just reloaded was often dropped
+ * again. Voice only travels over direct links, so a missing one is a person
+ * who cannot be heard.
  */
-const OVERLAY_POSITION_MIN_PEERS = 16
-
+const CONNECTION_MODE = 'node_list_proximity'
+const PRESENCE_INTERVAL_MS = 500
 /** node.updatePosition() cadence — feeds the AOI overlay only, not remote avatars. */
 const POSITION_SYNC_INTERVAL_MS = 1000
 /** Min interval between hello re-sends to a peer that hasn't answered yet. */
@@ -96,14 +103,31 @@ const GREET_MIN_INTERVAL_MS = 2000
  */
 const PEER_TIMEOUT_MS = 4000
 
-/** How long somebody who dropped out may still receive our microphone. */
-const MIC_REJOIN_MS = 10_000
+/**
+ * Our microphone goes only to people known to be here: linked to us in the
+ * room, or heard from in it this recently.
+ */
+const MIC_PRESENCE_MS = 1500
+/**
+ * Once somebody dropped out, what arrives from them within this time may have
+ * been under way already, and does not show that they are back.
+ */
+const MIC_LEFTOVER_MS = 1000
+
+/** How often we tell the room that we are speaking, while we are. */
+const SPEAKING_INTERVAL_MS = 900
+/** How many of those somebody may get without hearing us before they say so. */
+const UNHEARD_MAX = 3
+/** To send our voice to somebody afresh, we stop for this long (several rounds of syncPresence)... */
+const RESEND_PAUSE_MS = 1000
+/** ...of two people who do not hear each other, the higher id starts this much later... */
+const RESEND_YIELD_MS = 2000
+/** ...and nobody gets it again sooner than this, times the number of tries so far (up to 4). */
+const RESEND_MIN_INTERVAL_MS = 8000
 
 const textDecoder = new TextDecoder()
 
 export type MicState = 'off' | 'on' | 'error'
-
-type RemoteAudio = { track: MediaStreamTrack; media: MediaStream | MediaStreamTrack }
 
 type PeerEntry = {
   profile: PlayerProfile | null
@@ -117,8 +141,13 @@ export class RoomSession {
   onRemoteState: ((id: string, state: PlayerState) => void) | null = null
   onChat: ((msg: ChatMessage) => void) | null = null
   onPeerProfile: ((id: string, profile: PlayerProfile) => void) | null = null
-  /** null media means the peer's audio track went away. */
-  onRemoteAudio: ((id: string, media: MediaStreamTrack | MediaStream | null) => void) | null = null
+  /**
+   * The peer's live audio tracks, oldest first; empty once they are gone. More
+   * than one is the same voice over several links, of which some can be silent.
+   */
+  onRemoteAudio: ((id: string, tracks: MediaStreamTrack[]) => void) | null = null
+  /** What only the playing side knows: whether our microphone has a voice on it, and whether a peer's voice comes through. */
+  voice: { speaking: () => boolean; hears: (id: string) => boolean } | null = null
   /**
    * A peer applied a shared world environment and/or skybox (or reset either
    * with null) — both ride the one MSG_WORLD frame (see its doc), so both
@@ -160,9 +189,9 @@ export class RoomSession {
    * same voice twice: the node links to them in our room and, separately, in the
    * discovery lobby, and a microphone goes out on every link. See syncAudio.
    */
-  private readonly audioTracks = new Map<string, RemoteAudio[]>()
+  private readonly audioTracks = new Map<string, MediaStreamTrack[]>()
   /** What onRemoteAudio was last given, per peer. */
-  private readonly playing = new Map<string, RemoteAudio>()
+  private readonly playing = new Map<string, MediaStreamTrack[]>()
   /** Last state we broadcast — replayed to peers that send MSG_STATE_REQ. */
   private lastState: PlayerState | null = null
   /** Shared world environment we last applied — replayed to newcomers. */
@@ -179,10 +208,16 @@ export class RoomSession {
   private readonly lastGreetAt = new Map<string, number>()
   private lastPositionSentAt = 0
 
-  /** People who dropped out of the room lately, and when. See syncMicAudience. */
+  private unsubscribeLobby: (() => void) | null = null
+  /** People who dropped out of the room and are not known to be back, and since when. See micAudience. */
   private readonly leftAt = new Map<string, number>()
   /** Who the engine was last told may receive our microphone. */
   private sentAudience = ''
+  private lastSpeakingAt = 0
+  /** Per speaker: how often they said they were speaking since we last heard them. */
+  private readonly unheard = new Map<string, number>()
+  /** People who did not hear us, and when our voice is withheld to send it afresh. */
+  private readonly resends = new Map<string, { from: number; tries: number }>()
   private micStream: MediaStream | null = null
   private micTrack: MediaStreamTrack | null = null
   private micStateValue: MicState = 'off'
@@ -252,13 +287,20 @@ export class RoomSession {
       if (this.closed) return
       this.handleEvent(eventType, fromId, payload)
     })
+    this.unsubscribeLobby = subscribeRoomEvents(DISCOVERY_ROOM_ID, (eventType, fromId, payload) => {
+      if (this.closed) return
+      if (eventType === EVENT_ROOM_JOINED) this.publishMicAgain()
+      if (eventType !== EVENT_RAW || !this.peers.has(fromId)) return
+      const bytes = toBytes(payload)
+      if (bytes && decode(bytes)?.kind === MSG_LEAVE) this.dropPeer(fromId)
+    })
     this.node.onMediaEvent((eventType, payload) => {
       if (this.closed) return
       this.handleMediaEvent(eventType, payload)
     })
     // Widen the AOI before joining — the default (10) culls peers early.
     try {
-      this.node.setConfig({ aoiRange: AOI_RANGE })
+      this.node.setConfig({ aoiRange: AOI_RANGE, connectionMode: CONNECTION_MODE })
     } catch (err) {
       console.debug('[net] setConfig failed', err)
     }
@@ -299,12 +341,10 @@ export class RoomSession {
         // routed through them. Scoping this keeps the overlay's idea of "who
         // is near me" to the room the position actually means something in.
         //
-        // A small room reports one common point instead. With people even a step
-        // apart, the overlay (mistlib 0.8.0-beta.6) keeps re-picking links to
-        // someone who is just coming back after a reload, and often neither side
-        // ever gets the other's state again; at one point it leaves them alone.
-        const [x, y, z] = this.peers.size < OVERLAY_POSITION_MIN_PEERS ? [0, 0, 0] : [s.x, s.y, s.z]
-        this.node.updatePosition(x, y, z, this.fullRoomId ?? undefined)
+        // mistlib never links to somebody who reports the same point as we do,
+        // and everybody arrives at the same one, hence the small offset.
+        const [dx, dz] = overlayOffset(this.selfId)
+        this.node.updatePosition(s.x + dx, s.y, s.z + dz, this.fullRoomId ?? undefined)
       } catch (err) {
         console.debug('[net] updatePosition failed', err)
       }
@@ -528,12 +568,7 @@ export class RoomSession {
       const track = stream.getAudioTracks()[0]
       if (!track) throw new Error('getUserMedia returned no audio track')
       this.micStream = stream
-      this.micTrack = this.node.registerLocalTrack(MIC_TRACK_ID, track, { publish: false })
-      // Not through syncMicAudience: if this fails, the microphone must not go out at all.
-      const audience = this.micAudience()
-      this.node.setLocalTrackAudience(MIC_TRACK_ID, audience)
-      this.sentAudience = audience.join()
-      this.node.publishLocalTrack(MIC_TRACK_ID)
+      this.publishMic(track)
       this.micStateValue = 'on'
       track.addEventListener('ended', () => {
         if (this.closed || this.micStream !== stream) return
@@ -549,15 +584,51 @@ export class RoomSession {
   }
 
   /**
-   * Who may receive our microphone: the people in this room. A published track
-   * goes out on every link of the node otherwise, and the discovery lobby links
-   * us to people in other rooms, who would hear us. Somebody who just dropped
-   * out stays on the list for a moment: most are only reloading.
+   * Who may receive our microphone: the people in this room, and only while
+   * they are known to be in it. A published track goes out on every link of the
+   * node otherwise, and the discovery lobby links us to people in other rooms,
+   * and to people who just left this one.
    */
   private micAudience(): string[] {
     const now = Date.now()
-    for (const [id, at] of this.leftAt) if (now - at > MIC_REJOIN_MS) this.leftAt.delete(id)
-    return [...this.peers.keys(), ...this.leftAt.keys()].sort()
+    return [...this.peers]
+      .filter(([id, peer]) => !this.leftAt.has(id) && now - peer.lastSeen <= MIC_PRESENCE_MS)
+      .map(([id]) => id)
+      .filter((id) => {
+        const from = this.resends.get(id)?.from ?? Infinity
+        return now < from || now >= from + RESEND_PAUSE_MS
+      })
+      .sort()
+  }
+
+  /** Something only a person in the room can do: after dropping out, they get our microphone again. */
+  private confirmPresent(id: string): void {
+    if (Date.now() - (this.leftAt.get(id) ?? Infinity) < MIC_LEFTOVER_MS) return
+    if (this.leftAt.delete(id)) this.syncMicAudience()
+  }
+
+  /** If any of this fails, the microphone must not go out: nothing is published before its audience is set. */
+  private publishMic(track: MediaStreamTrack): void {
+    this.micTrack = this.node.registerLocalTrack(MIC_TRACK_ID, track, { publish: false })
+    const audience = this.micAudience()
+    this.node.setLocalTrackAudience(MIC_TRACK_ID, audience)
+    this.sentAudience = audience.join()
+    this.node.publishLocalTrack(MIC_TRACK_ID)
+  }
+
+  /**
+   * The engine keeps tracks per room, and a room (the lobby is one) joined after
+   * the microphone was turned on does not know it. That is worse than silence
+   * there: every later change of the audience fails at that room, and the other
+   * one may keep sending to people who left.
+   */
+  private publishMicAgain(): void {
+    if (!this.micTrack) return
+    try {
+      this.publishMic(this.micTrack)
+    } catch (err) {
+      console.debug('[net] mic audience failed', err)
+    }
   }
 
   private syncMicAudience(): void {
@@ -567,9 +638,39 @@ export class RoomSession {
     try {
       this.node.setLocalTrackAudience(MIC_TRACK_ID, ids)
       this.sentAudience = ids.join()
-    } catch (err) {
-      console.debug('[net] mic audience failed', err)
+    } catch {
+      this.publishMicAgain()
     }
+  }
+
+  /**
+   * A link can end up bringing our packets to somebody without any sound: when
+   * both sides change it at once, the engine may apply the older of two offers
+   * last, and what is sent no longer matches what the receiver expects. Neither
+   * side's connection shows it. So a speaker says so, whoever hears nothing
+   * answers, and the speaker sends them the voice afresh.
+   */
+  private checkVoices(now: number): void {
+    if (this.micStateValue !== 'on' || now - this.lastSpeakingAt < SPEAKING_INTERVAL_MS || !this.voice?.speaking()) return
+    this.lastSpeakingAt = now
+    this.broadcast(encode({ kind: MSG_SPEAKING }), DELIVERY_UNRELIABLE)
+  }
+
+  private handleSpeaking(id: string): void {
+    if (!this.voice || this.voice.hears(id)) {
+      this.unheard.delete(id)
+      return
+    }
+    const times = (this.unheard.get(id) ?? 0) + 1
+    this.unheard.set(id, times % UNHEARD_MAX)
+    if (times === UNHEARD_MAX) this.send(id, encode({ kind: MSG_UNHEARD }), DELIVERY_UNRELIABLE)
+  }
+
+  private resendVoice(id: string): void {
+    const now = Date.now(), last = this.resends.get(id)
+    if (!this.micTrack || (last && now - last.from < RESEND_MIN_INTERVAL_MS * last.tries)) return
+    this.resends.set(id, { from: now + (this.selfId < id ? 0 : RESEND_YIELD_MS), tries: Math.min(4, (last?.tries ?? 0) + 1) })
+    this.syncMicAudience()
   }
 
   private stopMic(): void {
@@ -605,10 +706,13 @@ export class RoomSession {
     }
     this.stopMic()
     this.micStateValue = 'off'
+    this.sayLeaving()
     // Detach our slots before tearing the room down, in case the wasm side
     // still flushes events during/after leaveRoom().
     this.unsubscribeEvents?.()
     this.unsubscribeEvents = null
+    this.unsubscribeLobby?.()
+    this.unsubscribeLobby = null
     this.node.onMediaEvent(() => {})
     try {
       if (this.fullRoomId) this.node.leaveRoom(this.fullRoomId)
@@ -631,6 +735,7 @@ export class RoomSession {
     this.onChat = null
     this.onPeerProfile = null
     this.onRemoteAudio = null
+    this.voice = null
     this.onWorldChange = null
     this.onObjectsChange = null
     this.onWorldPolicyChange = null
@@ -642,6 +747,23 @@ export class RoomSession {
     this.onMicEnded = null
   }
 
+  /**
+   * Leaving closes our links in the room, but not those in the lobby, and the
+   * others' voices would keep coming in there until they notice we are gone.
+   * Unreliable for the same reason as greetPeer(); if it gets lost, they stop
+   * after MIC_PRESENCE_MS.
+   */
+  private sayLeaving(): void {
+    for (const id of this.peers.keys()) {
+      try {
+        this.node.sendMessage(id, encode({ kind: MSG_LEAVE }), DELIVERY_UNRELIABLE, DISCOVERY_ROOM_ID)
+      } catch (err) {
+        console.debug('[net] could not say we are leaving', err)
+        return
+      }
+    }
+  }
+
   // --- inbound ---------------------------------------------------------------
 
   private handleEvent(eventType: number, fromId: string, payload: unknown): void {
@@ -651,6 +773,7 @@ export class RoomSession {
       for (const id of decodeNeighborIds(payload)) this.discoverPeer(id)
       return
     }
+    if (eventType === EVENT_ROOM_JOINED) this.publishMicAgain()
     if (!fromId || fromId === this.selfId) return
     if (eventType === EVENT_RAW) {
       const bytes = toBytes(payload)
@@ -695,6 +818,7 @@ export class RoomSession {
       // Any topology hint counts as discovery (ported from tc-vrsns, which
       // treats OVERLAY/AOI_ENTERED/NEIGHBORS as peer-join paths — waiting
       // for PEER_CONNECTED alone misses peers on some overlay routes).
+      if (eventType === EVENT_PEER_CONNECTED) this.leftAt.delete(fromId)
       this.discoverPeer(fromId)
     } else if (eventType === EVENT_PEER_DISCONNECTED) {
       this.dropPeer(fromId)
@@ -775,6 +899,16 @@ export class RoomSession {
         this.onRemotePose?.(fromId, msg.pose)
         break
       }
+      case MSG_SPEAKING: {
+        this.touchPeer(fromId)
+        this.handleSpeaking(fromId)
+        break
+      }
+      case MSG_UNHEARD: {
+        this.touchPeer(fromId)
+        this.resendVoice(fromId)
+        break
+      }
       case MSG_STATE_REQ: {
         this.touchPeer(fromId)
         // A newcomer wants an immediate snapshot; also (re)send our profile in
@@ -807,6 +941,7 @@ export class RoomSession {
         break
       }
     }
+    this.confirmPresent(fromId)
   }
 
   private handleMediaEvent(eventType: number, payload: MediaEventPayload): void {
@@ -815,32 +950,35 @@ export class RoomSession {
     const tracks = this.audioTracks.get(payload.fromId) ?? []
     if (eventType === MEDIA_EVENT_TRACK_ADDED) {
       this.audioTracks.set(payload.fromId, [
-        ...tracks.filter((t) => t.track !== payload.track),
-        { track: payload.track, media: payload.stream ?? payload.track },
+        // Not payload.stream: a renegotiation can take the track out of it again.
+        ...tracks.filter((t) => t !== payload.track),
+        payload.track,
       ])
     } else if (eventType === MEDIA_EVENT_TRACK_REMOVED && payload.track) {
       // mistlib before 0.8.0-beta.7 does not say which track ended; syncAudio sees it by its state.
-      this.audioTracks.set(payload.fromId, tracks.filter((t) => t.track !== payload.track))
+      this.audioTracks.set(payload.fromId, tracks.filter((t) => t !== payload.track))
     }
     this.syncAudio(payload.fromId)
   }
 
   /**
-   * Plays one live track per person in the room, the newest. A link that closes
-   * takes only its own track with it, and nobody outside the room is played,
-   * even though the lobby links us to them. Also polled by syncPresence, because
-   * closing a connection ends its tracks without any event. Do not go by
-   * track.muted: Chromium leaves it set on tracks that are bringing in sound.
+   * Hands over the live tracks of a person in the room. A link that closes takes
+   * only its own track with it, and nobody outside the room is played, even
+   * though the lobby links us to them. Also polled by syncPresence, because
+   * closing a connection ends its tracks without any event. Which track to play
+   * is up to the receiver: a link can carry packets and still give silence, and
+   * Chromium's track.muted does not tell.
    */
   private syncAudio(id: string): void {
-    const live = (this.audioTracks.get(id) ?? []).filter((t) => t.track.readyState !== 'ended')
+    const live = (this.audioTracks.get(id) ?? []).filter((t) => t.readyState !== 'ended')
     if (live.length > 0) this.audioTracks.set(id, live)
     else this.audioTracks.delete(id)
-    const next = this.peers.has(id) ? live.at(-1) : undefined
-    if (next?.track === this.playing.get(id)?.track) return
-    if (next) this.playing.set(id, next)
+    const next = this.peers.has(id) ? live : []
+    const last = this.playing.get(id) ?? []
+    if (next.length === last.length && next.every((t, i) => t === last[i])) return
+    if (next.length > 0) this.playing.set(id, next)
     else this.playing.delete(id)
-    this.onRemoteAudio?.(id, next?.media ?? null)
+    this.onRemoteAudio?.(id, next)
   }
 
   // --- peer bookkeeping --------------------------------------------------
@@ -922,6 +1060,7 @@ export class RoomSession {
         const entry = this.peers.get(id)
         if (entry) entry.lastSeen = now
         else this.discoverPeer(id)
+        this.confirmPresent(id)
       }
 
       for (const [id, entry] of [...this.peers]) {
@@ -938,6 +1077,7 @@ export class RoomSession {
     }
     for (const id of [...this.audioTracks.keys()]) this.syncAudio(id)
     this.syncMicAudience()
+    this.checkVoices(now)
   }
 
   /** Marks a peer alive, announcing it via onPeerJoined the first time. */
@@ -946,7 +1086,6 @@ export class RoomSession {
     if (!entry) {
       entry = { profile: null, lastSeen: Date.now() }
       this.peers.set(id, entry)
-      this.leftAt.delete(id)
       this.syncMicAudience()
       this.onPeerJoined?.(id)
     } else {
@@ -959,6 +1098,9 @@ export class RoomSession {
     this.lastGreetAt.delete(id)
     const known = this.peers.delete(id)
     if (known) this.leftAt.set(id, Date.now())
+    this.unheard.delete(id)
+    this.resends.delete(id)
+    this.syncMicAudience()
     this.syncAudio(id)
     if (known) this.onPeerLeft?.(id)
   }
@@ -1039,6 +1181,13 @@ export class RoomSession {
       console.debug('[net] sendMessage failed', err)
     }
   }
+}
+
+/** A fixed offset of up to half a metre each way, different for every id. */
+function overlayOffset(id: string): [number, number] {
+  let h = 0x811c9dc5
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193)
+  return [(h & 0xffff) / 0xffff - 0.5, (h >>> 16) / 0xffff - 0.5]
 }
 
 /**

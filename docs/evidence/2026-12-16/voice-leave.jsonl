@@ -1,0 +1,46 @@
+{"build": "dev", "run": 1, "step": "together", "bothHeardMs": 1741}
+{"build": "dev", "run": 1, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "dev", "run": 1, "step": "left", "sentMs": 10255, "receivedMs": 10240, "playedMs": 0, "playedByStayedMs": 0}
+{"build": "dev", "run": 1, "step": "came back", "bothHeardMs": 6477}
+{"build": "dev", "run": 1, "step": "moved", "bothHeardInNewRoomMs": 1484, "sentMs": 10254, "playedMs": 0, "playedByStayedMs": 10, "heardAcross": 0}
+{"build": "dev", "run": 1, "failed": "Error: timeout waiting for moved back: P1 hears P0"}
+{"build": "final", "run": 0, "step": "together", "bothHeardMs": 1808}
+{"build": "final", "run": 0, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "final", "run": 0, "step": "left", "sentMs": 0, "receivedMs": 24, "playedMs": 0, "playedByStayedMs": 0}
+{"build": "final", "run": 0, "step": "came back", "bothHeardMs": 2390}
+{"build": "final", "run": 0, "step": "moved", "bothHeardInNewRoomMs": 973, "sentMs": 1, "playedMs": 0, "playedByStayedMs": 1, "heardAcross": 0}
+{"build": "final", "run": 0, "step": "moved back", "bothHeardMs": 2498}
+{"build": "final", "run": 0, "step": "cut off", "sentMs": 6260, "playedByStayedMs": 352}
+{"build": "final", "run": 0, "step": "connection back", "bothHeardMs": 1061}
+{"build": "final", "run": 1, "step": "together", "bothHeardMs": 1730}
+{"build": "final", "run": 1, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "final", "run": 1, "step": "left", "sentMs": 8, "receivedMs": 35, "playedMs": 0, "playedByStayedMs": 8}
+{"build": "final", "run": 1, "step": "came back", "bothHeardMs": 953}
+{"build": "final", "run": 1, "step": "moved", "bothHeardInNewRoomMs": 1498, "sentMs": 44, "playedMs": 0, "playedByStayedMs": 0, "heardAcross": 0}
+{"build": "final", "run": 1, "step": "moved back", "bothHeardMs": 1998}
+{"build": "final", "run": 1, "step": "cut off", "sentMs": 7748, "playedByStayedMs": 426}
+{"build": "final", "run": 1, "step": "connection back", "bothHeardMs": 1239}
+{"build": "final", "run": 2, "step": "together", "bothHeardMs": 1139}
+{"build": "final", "run": 2, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "final", "run": 2, "step": "left", "sentMs": 42, "receivedMs": 44, "playedMs": 0, "playedByStayedMs": 0}
+{"build": "final", "run": 2, "step": "came back", "bothHeardMs": 2068}
+{"build": "final", "run": 2, "step": "moved", "bothHeardInNewRoomMs": 1983, "sentMs": 50, "playedMs": 0, "playedByStayedMs": 0, "heardAcross": 0}
+{"build": "final", "run": 2, "step": "moved back", "bothHeardMs": 2503}
+{"build": "final", "run": 2, "step": "cut off", "sentMs": 5731, "playedByStayedMs": 333}
+{"build": "final", "run": 2, "step": "connection back", "bothHeardMs": 2382}
+{"build": "final", "run": 3, "step": "together", "bothHeardMs": 1138}
+{"build": "final", "run": 3, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "final", "run": 3, "step": "left", "sentMs": 14, "receivedMs": 0, "playedMs": 0, "playedByStayedMs": 0}
+{"build": "final", "run": 3, "step": "came back", "bothHeardMs": 629}
+{"build": "final", "run": 3, "step": "moved", "bothHeardInNewRoomMs": 1445, "sentMs": 7, "playedMs": 0, "playedByStayedMs": 0, "heardAcross": 0}
+{"build": "final", "run": 3, "step": "moved back", "bothHeardMs": 1956}
+{"build": "final", "run": 3, "step": "cut off", "sentMs": 6790, "playedByStayedMs": 381}
+{"build": "final", "run": 3, "step": "connection back", "bothHeardMs": 1131}
+{"build": "final", "run": 4, "step": "together", "bothHeardMs": 1225}
+{"build": "final", "run": 4, "step": "apart", "lobbyLinks": [1, 1, 2], "heardAcross": 0, "aloneSent": 0, "aloneReceived": 0}
+{"build": "final", "run": 4, "step": "left", "sentMs": 15, "receivedMs": 14, "playedMs": 0, "playedByStayedMs": 0}
+{"build": "final", "run": 4, "step": "came back", "bothHeardMs": 2561}
+{"build": "final", "run": 4, "step": "moved", "bothHeardInNewRoomMs": 1446, "sentMs": 0, "playedMs": 0, "playedByStayedMs": 0, "heardAcross": 0}
+{"build": "final", "run": 4, "step": "moved back", "bothHeardMs": 1973}
+{"build": "final", "run": 4, "step": "cut off", "sentMs": 6772, "playedByStayedMs": 385}
+{"build": "final", "run": 4, "step": "connection back", "bothHeardMs": 1028}

@@ -1547,6 +1547,7 @@ export function useSession(): SessionApi {
         if (pos) npcRuntimeRef.current.heard({ id: m.fromId, name: m.name, x: pos.x, y: pos.y, z: pos.z }, m.text)
       }
       session.onRemoteAudio = (id, media) => audio.set(id, media)
+      session.voice = { speaking: () => audio.speaking, hears: (id) => audio.hears(id) }
       session.onWorldChange = (_fromId, env, skybox) => {
         void applyEnvironment(env)
         void applySkybox(skybox)

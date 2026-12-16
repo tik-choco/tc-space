@@ -14,13 +14,13 @@
 // Nothing leaves this machine: the relays are local processes, STUN servers are
 // removed, and the browsers can resolve no host but 127.0.0.1. The WebRTC links
 // are real. People are spread over several browser processes.
-import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
 import { ISOLATED_ARGS, isolate, log, sleep, startRelays } from './e2e-room.mjs'
+import { serveBuild } from './serve-build.mjs'
 
 const LIMIT_MS = 60_000
 /** After that, everyone is checked once more over this long. */
@@ -33,22 +33,10 @@ const perBrowser = Number(option('per-browser', 2))
 const withVoice = !process.argv.includes('--no-voice')
 const out = option('out', null)
 
-/** Serves a build; every build gets its own origin. */
-async function serve(dir) {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml' }
-  const server = createServer((req, res) => {
-    let file = path.join(dir, path.normalize(new URL(req.url, 'http://x').pathname))
-    try { if (statSync(file).isDirectory()) file = path.join(file, 'index.html') } catch { res.writeHead(404).end(); return }
-    res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }
-}
-
 const builds = {}
 for (const arg of options('build')) {
   const [name, dir] = arg.split('=')
-  builds[name] = await serve(path.resolve(dir))
+  builds[name] = await serveBuild(path.resolve(dir))
 }
 
 const launch = () => chromium.launch({
@@ -164,21 +152,42 @@ async function everyone(all) {
   }
 }
 
-/** For linked people who are not heard: what the listener's page plays, and what its connections bring in. */
+/** For linked people who are not heard: what the listener's page plays, and every open connection between the two, from both ends. */
 async function explainSilence(all, pairs) {
+  const ends = (p) => p.page.evaluate(async () => {
+    const print = (sdp) => sdp?.match(/a=fingerprint:\S+ (\S+)/)?.[1]
+    const read = () => Promise.all(window.__peers.map(async (pc) => Object.fromEntries([...(await pc.getStats()).values()].filter((s) => s.kind === 'audio' && /bound-rtp$/.test(s.type) && s.mid != null).map((s) => [`${s.type[0]}${s.mid}`, s.packetsSent ?? s.packetsReceived]))))
+    const before = await read()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const after = await read()
+    // What the app's <audio> does with each incoming track, and whether the same track sounds when played afresh.
+    const players = [...document.querySelectorAll('audio')]
+    const fresh = async (track) => {
+      const ctx = new AudioContext(), el = new Audio(), stream = new MediaStream([track]), analyser = ctx.createAnalyser(), buf = new Float32Array(4096)
+      analyser.fftSize = 4096
+      el.muted = true
+      el.srcObject = stream
+      void el.play()
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      let peak = 0
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 60)); analyser.getFloatTimeDomainData(buf); peak = Math.max(peak, ...buf) }
+      el.srcObject = null
+      void ctx.close()
+      return Number(peak.toFixed(3))
+    }
+    const heard = new Map(await Promise.all(window.__peers.filter((pc) => pc.connectionState === 'connected').flatMap((pc) => pc.getTransceivers()).map(async (t) => {
+      const el = players.find((e) => e.srcObject?.getAudioTracks().includes(t.receiver.track))
+      return [t.receiver.track, ` player=${el ? `${el.paused ? 'paused' : 'playing'},${el.srcObject.active ? 'active' : 'inactive'},ready${el.readyState}` : '-'} fresh=${await fresh(t.receiver.track)}`]
+    })))
+    return window.__peers.map((pc, n) => ({ pc, n })).filter(({ pc }) => pc.connectionState !== 'closed' && pc.remoteDescription).map(({ pc, n }) => ({
+      from: print(pc.localDescription?.sdp), to: print(pc.remoteDescription.sdp), state: pc.signalingState,
+      audio: pc.getTransceivers().map((t) => `${t.mid}:${t.direction}/${t.currentDirection} mic=${t.sender.track?.readyState ?? '-'} in=${t.receiver.track.readyState}${t.receiver.track.muted ? ',muted' : ''} +${JSON.stringify(Object.fromEntries(Object.entries(after[n] ?? {}).filter(([k]) => k.slice(1) === t.mid).map(([k, v]) => [k[0], v - (before[n]?.[k] ?? 0)])))}${heard.get(t.receiver.track) ?? ''}`),
+    }))
+  })
   for (const [a, b] of pairs.slice(0, 4)) {
-    const inside = await a.page.evaluate(async (id) => {
-      const played = window.__vrsnsDebug.voice.peers[id] ?? null
-      const read = async () => Object.fromEntries((await Promise.all(window.__peers.map(async (pc, n) => [...(await pc.getStats()).values()]
-        .filter((s) => s.type === 'inbound-rtp').map((s) => [`${n}/${s.trackIdentifier}`, { pc: pc.connectionState, bytes: s.bytesReceived, energy: s.totalAudioEnergy }])))).flat())
-      const before = await read()
-      await new Promise((resolve) => setTimeout(resolve, 3000))
-      const after = await read()
-      const links = Object.entries(after).filter(([key]) => key.endsWith(played?.track)).map(([key, s]) => ({ link: key.split('/')[0], pc: s.pc, newBytes: s.bytes - (before[key]?.bytes ?? 0), newEnergy: s.energy - (before[key]?.energy ?? 0) }))
-      const element = [...document.querySelectorAll('audio')].find((el) => el.srcObject?.getAudioTracks()[0]?.id === played?.track)
-      return { level: played?.level, track: played?.track, links, paused: element?.paused, live: element?.srcObject?.getAudioTracks()[0]?.readyState, context: window.__vrsnsDebug.voice.context }
-    }, b.id)
-    log(`P${a.n} does not hear P${b.n}: ${JSON.stringify(inside)}`)
+    const [mine, theirs, played] = await Promise.all([ends(a), ends(b), a.page.evaluate((id) => window.__vrsnsDebug.voice.peers[id] ?? null, b.id)])
+    const links = mine.flatMap((m) => theirs.filter((t) => t.from === m.to && t.to === m.from).map((t) => ({ listener: [m.state, ...m.audio], speaker: [t.state, ...t.audio] })))
+    log(`P${a.n} does not hear P${b.n}: ${JSON.stringify({ played, links })}`)
   }
 }
 

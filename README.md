@@ -101,7 +101,12 @@ Voices come from where each person stands: full volume within 8 m, fading to sil
 person's volume (0–200%) or mute them. These settings affect only what you hear and last
 until you reload the page.
 
-`npm run test:e2e:voice` checks this with a synthetic microphone.
+Your voice goes only to the people in your room. It stops at once when somebody leaves or
+changes rooms. When a connection just dies, it stops as soon as WebRTC notices (about 6–8
+seconds in our test), and goes on once they are back.
+
+`npm run test:e2e:voice` checks this with a synthetic microphone, and
+`npm run test:e2e:voice-leave` checks leaving, changing rooms and losing the connection.
 
 ## Real-space mode (tabletop AR)
 

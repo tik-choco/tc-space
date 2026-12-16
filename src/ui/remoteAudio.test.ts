@@ -256,6 +256,60 @@ describe('spatial playback', () => {
   })
 })
 
+describe('one voice over two links', () => {
+  const SAMPLE = 40 * 3
+  /** What the panner is fed from: index of the source whose sound is played. */
+  const playedSource = () => ctx.sources.findIndex((src) => src.out.some((n) => n instanceof Gain && n.out.length > 0))
+  let first: Stream, second: Stream, sink: RemoteAudioSink
+  beforeEach(() => {
+    ;[first, second] = [new Stream(), new Stream()]
+    sink = makeSink()
+  })
+  afterEach(() => sink.dispose())
+
+  it('plays the newest, and changes to the other when only that one sounds', () => {
+    sink.set('a', [asMedia(first), asMedia(second)])
+    expect(elements[0].srcObject).toBe(second)
+    expect(elements.every((e) => e.muted)).toBe(true)
+    ctx.analysers[1].level = 0.1
+    step(SAMPLE * 10)
+    expect(elements[0].srcObject).toBe(first)
+    expect(playedSource()).toBe(2) // rebuilt on the link that sounds
+    ctx.analysers[2].level = 0.1
+    step(SAMPLE * 3)
+    expect(sink.snapshot().voices.a.speaking).toBe(true)
+  })
+
+  it('stays while the played link gives any sound, or while both are silent', () => {
+    sink.set('a', [asMedia(first), asMedia(second)])
+    step(SAMPLE * 20)
+    ctx.analysers[0].level = 0.0001 // room noise
+    ctx.analysers[1].level = 0.1
+    step(SAMPLE * 20)
+    expect(elements[0].srcObject).toBe(second)
+  })
+
+  it('does not give up a link that sounds for a newer one', () => {
+    sink.set('a', asMedia(first))
+    ctx.analysers[0].level = 0.1
+    step(SAMPLE * 2)
+    sink.set('a', [asMedia(first), asMedia(second)])
+    expect(elements[0].srcObject).toBe(first)
+    sink.set('a', [asMedia(second)])
+    expect(elements[0].srcObject).toBe(second)
+  })
+
+  it('goes on with the other link when the played track ends, and leaves nothing behind', () => {
+    sink.set('a', [asMedia(first), asMedia(second)])
+    second.tracks[0].readyState = 'ended'
+    second.tracks[0].fire('ended')
+    expect(elements[0].srcObject).toBe(first)
+    sink.set('a', [])
+    expect(elements.every((e) => e.remove.mock.calls.length === 1)).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('lifecycle', () => {
   it('replacing a track tears the old graph and listeners down; remove leaves nothing behind', () => {
     const sink = makeSink()

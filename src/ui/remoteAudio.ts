@@ -3,6 +3,10 @@
 //   MediaStream -> MediaStreamAudioSourceNode -+-> AnalyserNode            (speaking; before the gain)
 //                                              +-> GainNode -> PannerNode -> listener input
 //
+// One voice can arrive over two links at once (the room's and the lobby's), and
+// now and then one of them brings packets but no sound. So one is played, the
+// others are only listened to, and whichever really sounds takes over.
+//
 // The listener input is the three AudioListener's master gain, so voices follow
 // the camera/headset with no extra bookkeeping. Chrome only feeds a remote
 // WebRTC stream into Web Audio if it is ALSO attached to a media element, so
@@ -13,11 +17,13 @@ import { vrsnsDebug } from '../lib/debugHook'
 import {
   SpeakingGate,
   VOICE_FALLOFF,
+  SPEAK_ON,
   effectiveGain,
   rms,
 } from '../voice/voiceMath'
 import { getVoiceSetting, setVoiceSetting } from '../voice/voiceSettings'
 
+type Media = MediaStream | MediaStreamTrack
 type Vec3 = { x: number; y: number; z: number }
 export type VoiceEnv = {
   /** The shared context and the node every voice joins; null when Web Audio is unavailable. */
@@ -34,9 +40,22 @@ type Graph = {
   buf: Float32Array<ArrayBuffer>
 }
 
+/** Another link with the same voice: measured, never played. */
+type Spare = {
+  media: Media
+  el: HTMLAudioElement
+  nodes: AudioNode[]
+  analyser: AnalyserNode
+  /** Readings in which it spoke while the played link was dead silent. */
+  missed: number
+}
+
 type Entry = {
   el: HTMLAudioElement
-  media: MediaStream | MediaStreamTrack
+  media: Media
+  spares: Spare[]
+  /** When the played link last gave anything but digital silence. */
+  soundAt: number
   graph: Graph | null
   gate: SpeakingGate
   level: number
@@ -52,6 +71,14 @@ const LEVEL_WINDOW = 4096
 /** Panner position glide, so a 10 Hz network position does not zipper. */
 const POS_TAU = 0.06
 const GAIN_TAU = 0.02
+/** Below this a link gives nothing at all; even a quiet microphone is far above. */
+const SILENT = 1e-5
+/** The same voice reaches us over two links at slightly different times: only a longer silence counts. */
+const DEAD_MS = 500
+const MISSED_MAX = 2
+/** A link that sounded this recently is not given up for a newer one. */
+const PROVEN_MS = 3000
+const HEARD_MS = 2500
 
 export type VoiceSnapshot = { blocked: boolean; selfSpeaking: boolean; voices: Record<string, { speaking: boolean }> }
 
@@ -96,21 +123,34 @@ export class RemoteAudioSink {
     return { blocked: this.blocked, selfSpeaking: this.selfSpeaking, voices }
   }
 
-  set(peerId: string, media: MediaStreamTrack | MediaStream | null): void {
+  /** The links a peer's voice comes over, oldest first; none (or null) takes the peer away. */
+  set(peerId: string, media: Media | Media[] | null): void {
     if (this.disposed) return
-    if (!media) {
+    const links = media === null ? [] : Array.isArray(media) ? media : [media]
+    const newest = links.at(-1)
+    if (!newest) {
       this.remove(peerId)
       return
     }
+    const e = this.entries.get(peerId)
+    const known = [...(e ? [e.media] : []), ...(e?.spares ?? []).map((s) => s.media)]
+    const keep = e && links.find((m) => sameMedia(m, e.media))
+    const proven = e !== undefined && this.now() - e.soundAt < PROVEN_MS
+    const isNew = !known.some((m) => sameMedia(m, newest))
+    this.playLink(peerId, keep && (proven || !isNew) ? keep : newest, links)
+  }
+
+  private playLink(peerId: string, media: Media, links: Media[]): void {
     let e = this.entries.get(peerId)
     if (e && sameMedia(e.media, media)) {
       this.play(e.el)
+      this.syncSpares(e, links)
       return
     }
     if (e) this.teardown(e) // track replaced: never keep the old graph/listeners
     const el = e?.el ?? this.makeElement()
-    const stream = media instanceof MediaStream ? media : new MediaStream([media])
-    e = { el, media, graph: null, gate: e?.gate ?? new SpeakingGate(), level: 0, pos: null, untrack: () => {} }
+    const stream = streamOf(media)
+    e = { el, media, spares: [], soundAt: this.now(), graph: null, gate: e?.gate ?? new SpeakingGate(), level: 0, pos: null, untrack: () => {} }
     e.gate.reset()
     this.entries.set(peerId, e)
     el.srcObject = stream
@@ -118,9 +158,55 @@ export class RemoteAudioSink {
     this.applySetting(peerId, e)
     e.untrack = this.watchTracks(peerId, e, stream)
     this.play(el)
+    this.syncSpares(e, links)
     this.ensureTimer()
     this.refreshBlocked()
     this.emit()
+  }
+
+  /** Listens to every link but the played one. Without Web Audio there is no telling which one sounds. */
+  private syncSpares(e: Entry, links: Media[]): void {
+    const others = e.graph ? links.filter((m) => !sameMedia(m, e.media)) : []
+    for (const s of e.spares) if (!others.some((m) => sameMedia(m, s.media))) dropSpare(s)
+    e.spares = others.flatMap((media) => e.spares.find((s) => sameMedia(s.media, media)) ?? this.makeSpare(e.graph!.context, media) ?? [])
+  }
+
+  private makeSpare(context: AudioContext, media: Media): Spare | null {
+    const nodes: AudioNode[] = []
+    const el = this.makeElement()
+    try {
+      const stream = streamOf(media)
+      el.muted = true
+      el.srcObject = stream
+      playQuietly(el)
+      const src = context.createMediaStreamSource(stream)
+      nodes.push(src)
+      const analyser = context.createAnalyser()
+      analyser.fftSize = LEVEL_WINDOW
+      nodes.push(analyser)
+      src.connect(analyser)
+      return { media, el, nodes, analyser, missed: 0 }
+    } catch (err) {
+      console.debug('[voice] cannot listen to a second link', err)
+      disconnectAll(nodes)
+      el.remove()
+      return null
+    }
+  }
+
+  /** The spare that speaks while the played link stays dead silent, if there is one. */
+  private betterLink(e: Entry, now: number): Spare | undefined {
+    if (e.level > SILENT) {
+      e.soundAt = now
+      for (const s of e.spares) s.missed = 0
+      return undefined
+    }
+    if (now - e.soundAt < DEAD_MS) return undefined
+    return e.spares.find((s) => {
+      s.analyser.getFloatTimeDomainData(e.graph!.buf)
+      if (rms(e.graph!.buf) >= SPEAK_ON) s.missed++
+      return s.missed >= MISSED_MAX
+    })
   }
 
   remove(peerId: string): void {
@@ -149,7 +235,10 @@ export class RemoteAudioSink {
     if (this.disposed) return
     const ctx = this.context
     if (ctx && ctx.state !== 'running') void ctx.resume().then(this.onState, this.onState)
-    for (const e of this.entries.values()) this.play(e.el)
+    for (const e of this.entries.values()) {
+      this.play(e.el)
+      for (const s of e.spares) playQuietly(s.el)
+    }
   }
 
   /** Watches our own mic so the HUD can show "you are speaking". Null stops it. */
@@ -196,6 +285,18 @@ export class RemoteAudioSink {
     this.listeners.clear()
   }
 
+  /** Whether our own microphone has a voice on it right now. */
+  get speaking(): boolean {
+    return this.selfSpeaking
+  }
+
+  /** Whether anything came through from this peer lately. While we cannot tell, it counts as heard. */
+  hears(peerId: string): boolean {
+    const e = this.entries.get(peerId)
+    if (this.context !== null && this.context.state !== 'running') return true
+    return e !== undefined && (e.graph === null || this.now() - e.soundAt < HEARD_MS)
+  }
+
   /** window.__vrsnsDebug.voice, only wired up under ?debug. */
   debugState() {
     const peers: Record<string, unknown> = {}
@@ -209,6 +310,7 @@ export class RemoteAudioSink {
         position: e.pos ? [e.pos.x, e.pos.y, e.pos.z] : null,
         hasTrack: this.hasLiveTrack(e),
         spatial: e.graph !== null,
+        spares: e.spares.length,
       }
     }
     return { context: this.context?.state ?? 'none', peers, selfSpeaking: this.selfSpeaking }
@@ -318,7 +420,7 @@ export class RemoteAudioSink {
       void this.context?.resume?.()
     }
     const onEnded = () => {
-      if (this.entries.get(id) === e && !this.hasLiveTrack(e)) this.remove(id)
+      if (this.entries.get(id) === e && !this.hasLiveTrack(e)) this.set(id, e.spares.map((s) => s.media))
     }
     for (const t of tracks) {
       t.addEventListener('mute', onMute)
@@ -338,6 +440,8 @@ export class RemoteAudioSink {
     e.untrack()
     if (e.graph) disconnectAll(e.graph.nodes)
     e.graph = null
+    for (const s of e.spares) dropSpare(s)
+    e.spares = []
     e.el.srcObject = null
     e.el.muted = true
   }
@@ -374,6 +478,8 @@ export class RemoteAudioSink {
       e.level = rms(g.buf)
       const was = e.gate.speaking
       if (e.gate.update(e.level, now) !== was) changed = true
+      const better = this.betterLink(e, now)
+      if (better) this.playLink(id, better.media, [e.media, ...e.spares.map((s) => s.media)])
     }
     if (sampleLevels && this.local) {
       this.local.analyser.getFloatTimeDomainData(this.local.buf)
@@ -416,9 +522,22 @@ export class RemoteAudioSink {
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend', 'click'] as const
 
-function sameMedia(a: MediaStream | MediaStreamTrack, b: MediaStream | MediaStreamTrack): boolean {
+const streamOf = (media: Media): MediaStream => (media instanceof MediaStream ? media : new MediaStream([media]))
+
+/** A spare that cannot play yet is no reason to tell the user that sound is blocked. */
+function playQuietly(el: HTMLAudioElement): void {
+  el.play()?.catch(() => {})
+}
+
+function dropSpare(s: Spare): void {
+  disconnectAll(s.nodes)
+  s.el.srcObject = null
+  s.el.remove()
+}
+
+function sameMedia(a: Media, b: Media): boolean {
   if (a === b) return true
-  const track = (m: MediaStream | MediaStreamTrack) => (m instanceof MediaStream ? m.getAudioTracks()[0] : m)
+  const track = (m: Media) => (m instanceof MediaStream ? m.getAudioTracks()[0] : m)
   return track(a) !== undefined && track(a) === track(b)
 }
 
