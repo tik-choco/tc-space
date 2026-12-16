@@ -36,7 +36,8 @@
     "test:e2e:immersive": "node scripts/e2e-immersive.mjs",
     "test:e2e:mic": "node scripts/e2e-mic.mjs",
     "test:e2e:rejoin": "node scripts/e2e-rejoin.mjs",
-    "test:e2e:voice": "node scripts/e2e-voice.mjs"
+    "test:e2e:voice": "node scripts/e2e-voice.mjs",
+    "test:e2e:voice-vr": "node scripts/e2e-voice-vr.mjs"
   },
   "dependencies": {
     "@mkkellogg/gaussian-splats-3d": "^0.4.7",

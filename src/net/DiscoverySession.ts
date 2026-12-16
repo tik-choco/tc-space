@@ -192,12 +192,20 @@ export class DiscoverySession {
       relayed += 1
     }
     this.lastAnnounceAt = now
-    this.node.sendMessage(
-      null,
-      encodeRoomAnnounce(rooms.slice(0, ANNOUNCE_ROOMS_MAX)),
-      DELIVERY_UNRELIABLE,
-      DISCOVERY_ROOM_ID,
-    )
+    try {
+      this.node.sendMessage(
+        null,
+        encodeRoomAnnounce(rooms.slice(0, ANNOUNCE_ROOMS_MAX)),
+        DELIVERY_UNRELIABLE,
+        DISCOVERY_ROOM_ID,
+      )
+    } catch (err) {
+      // "Room not joined": the join is still running, or it failed (no relay
+      // reachable at that moment), and the engine never retries a failed one.
+      // Asking again is right for both: a join in flight is shared, not doubled.
+      console.debug('[net] discovery announce failed, joining again', err)
+      this.node.joinRoom(DISCOVERY_ROOM_ID)
+    }
   }
 
   private tick(): void {

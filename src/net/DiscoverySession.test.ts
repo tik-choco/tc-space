@@ -28,7 +28,10 @@ class FakeNode {
   leaveRoom(roomId?: string): void {
     this.leftRoomId = roomId ?? null
   }
+  /** True = the join failed or is still running: room-scoped sends throw, as the engine's do. */
+  notJoined = false
   sendMessage(toId: string | null, bytes: Uint8Array, delivery: number, roomId?: string): void {
+    if (this.notJoined) throw new Error('Room not joined: ' + roomId)
     this.sent.push({ toId: toId || null, delivery, roomId, bytes })
   }
 }
@@ -319,6 +322,31 @@ describe('sort order', () => {
     ])
     const rooms = session.rooms()
     expect(rooms.map((r) => r.roomId)).toEqual(['direct-high', 'direct-low', 'relay-only'])
+  })
+})
+
+describe('a lobby join that failed', () => {
+  afterEach(() => {
+    fakeNode.notJoined = false
+  })
+
+  it('is asked for again on each announce, without throwing, until it works', () => {
+    fakeNode.joinedRooms = []
+    fakeNode.sent = []
+    fakeNode.notJoined = true
+    vi.advanceTimersByTime(20_000)
+    expect(fakeNode.joinedRooms).toEqual([DISCOVERY_ROOM_ID, DISCOVERY_ROOM_ID])
+
+    fakeNode.notJoined = false
+    vi.advanceTimersByTime(10_000)
+    expect(fakeNode.sent.map((s) => s.roomId)).toEqual([DISCOVERY_ROOM_ID])
+    expect(fakeNode.joinedRooms).toHaveLength(2)
+  })
+
+  it('does not break setting our own public room', () => {
+    vi.advanceTimersByTime(5_000)
+    fakeNode.notJoined = true
+    expect(() => session.setOwnRoom({ roomId: 'mine', peerCount: 1 })).not.toThrow()
   })
 })
 
