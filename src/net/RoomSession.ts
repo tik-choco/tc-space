@@ -96,9 +96,14 @@ const GREET_MIN_INTERVAL_MS = 2000
  */
 const PEER_TIMEOUT_MS = 4000
 
+/** How long somebody who dropped out may still receive our microphone. */
+const MIC_REJOIN_MS = 10_000
+
 const textDecoder = new TextDecoder()
 
 export type MicState = 'off' | 'on' | 'error'
+
+type RemoteAudio = { track: MediaStreamTrack; media: MediaStream | MediaStreamTrack }
 
 type PeerEntry = {
   profile: PlayerProfile | null
@@ -150,8 +155,14 @@ export class RoomSession {
   /** Unsubscribes us from the shared event dispatcher (see mistNode.ts's subscribeRoomEvents). */
   private unsubscribeEvents: (() => void) | null = null
   private readonly peers = new Map<string, PeerEntry>()
-  /** Peers we currently hold a remote audio track from. */
-  private readonly audioPeers = new Set<string>()
+  /**
+   * Every live audio track per sender, oldest first. One person can send us the
+   * same voice twice: the node links to them in our room and, separately, in the
+   * discovery lobby, and a microphone goes out on every link. See syncAudio.
+   */
+  private readonly audioTracks = new Map<string, RemoteAudio[]>()
+  /** What onRemoteAudio was last given, per peer. */
+  private readonly playing = new Map<string, RemoteAudio>()
   /** Last state we broadcast — replayed to peers that send MSG_STATE_REQ. */
   private lastState: PlayerState | null = null
   /** Shared world environment we last applied — replayed to newcomers. */
@@ -168,6 +179,10 @@ export class RoomSession {
   private readonly lastGreetAt = new Map<string, number>()
   private lastPositionSentAt = 0
 
+  /** People who dropped out of the room lately, and when. See syncMicAudience. */
+  private readonly leftAt = new Map<string, number>()
+  /** Who the engine was last told may receive our microphone. */
+  private sentAudience = ''
   private micStream: MediaStream | null = null
   private micTrack: MediaStreamTrack | null = null
   private micStateValue: MicState = 'off'
@@ -513,7 +528,12 @@ export class RoomSession {
       const track = stream.getAudioTracks()[0]
       if (!track) throw new Error('getUserMedia returned no audio track')
       this.micStream = stream
-      this.micTrack = this.node.registerLocalTrack(MIC_TRACK_ID, track, { publish: true })
+      this.micTrack = this.node.registerLocalTrack(MIC_TRACK_ID, track, { publish: false })
+      // Not through syncMicAudience: if this fails, the microphone must not go out at all.
+      const audience = this.micAudience()
+      this.node.setLocalTrackAudience(MIC_TRACK_ID, audience)
+      this.sentAudience = audience.join()
+      this.node.publishLocalTrack(MIC_TRACK_ID)
       this.micStateValue = 'on'
       track.addEventListener('ended', () => {
         if (this.closed || this.micStream !== stream) return
@@ -525,6 +545,30 @@ export class RoomSession {
       console.debug('[net] mic capture/publish failed', err)
       this.stopMic()
       this.micStateValue = 'error'
+    }
+  }
+
+  /**
+   * Who may receive our microphone: the people in this room. A published track
+   * goes out on every link of the node otherwise, and the discovery lobby links
+   * us to people in other rooms, who would hear us. Somebody who just dropped
+   * out stays on the list for a moment: most are only reloading.
+   */
+  private micAudience(): string[] {
+    const now = Date.now()
+    for (const [id, at] of this.leftAt) if (now - at > MIC_REJOIN_MS) this.leftAt.delete(id)
+    return [...this.peers.keys(), ...this.leftAt.keys()].sort()
+  }
+
+  private syncMicAudience(): void {
+    if (!this.micTrack) return
+    const ids = this.micAudience()
+    if (ids.join() === this.sentAudience) return
+    try {
+      this.node.setLocalTrackAudience(MIC_TRACK_ID, ids)
+      this.sentAudience = ids.join()
+    } catch (err) {
+      console.debug('[net] mic audience failed', err)
     }
   }
 
@@ -573,7 +617,9 @@ export class RoomSession {
     }
     this.fullRoomId = null
     this.peers.clear()
-    this.audioPeers.clear()
+    this.audioTracks.clear()
+    this.playing.clear()
+    this.leftAt.clear()
     this.lastGreetAt.clear()
     this.lastWorld = null
     this.lastSkybox = null
@@ -766,14 +812,35 @@ export class RoomSession {
   private handleMediaEvent(eventType: number, payload: MediaEventPayload): void {
     if (!payload || payload.kind !== 'audio' || !payload.fromId) return
     if (payload.fromId === this.selfId) return
+    const tracks = this.audioTracks.get(payload.fromId) ?? []
     if (eventType === MEDIA_EVENT_TRACK_ADDED) {
-      this.audioPeers.add(payload.fromId)
-      this.onRemoteAudio?.(payload.fromId, payload.stream ?? payload.track)
-    } else if (eventType === MEDIA_EVENT_TRACK_REMOVED) {
-      if (this.audioPeers.delete(payload.fromId)) {
-        this.onRemoteAudio?.(payload.fromId, null)
-      }
+      this.audioTracks.set(payload.fromId, [
+        ...tracks.filter((t) => t.track !== payload.track),
+        { track: payload.track, media: payload.stream ?? payload.track },
+      ])
+    } else if (eventType === MEDIA_EVENT_TRACK_REMOVED && payload.track) {
+      // mistlib before 0.8.0-beta.7 does not say which track ended; syncAudio sees it by its state.
+      this.audioTracks.set(payload.fromId, tracks.filter((t) => t.track !== payload.track))
     }
+    this.syncAudio(payload.fromId)
+  }
+
+  /**
+   * Plays one live track per person in the room, the newest. A link that closes
+   * takes only its own track with it, and nobody outside the room is played,
+   * even though the lobby links us to them. Also polled by syncPresence, because
+   * closing a connection ends its tracks without any event. Do not go by
+   * track.muted: Chromium leaves it set on tracks that are bringing in sound.
+   */
+  private syncAudio(id: string): void {
+    const live = (this.audioTracks.get(id) ?? []).filter((t) => t.track.readyState !== 'ended')
+    if (live.length > 0) this.audioTracks.set(id, live)
+    else this.audioTracks.delete(id)
+    const next = this.peers.has(id) ? live.at(-1) : undefined
+    if (next?.track === this.playing.get(id)?.track) return
+    if (next) this.playing.set(id, next)
+    else this.playing.delete(id)
+    this.onRemoteAudio?.(id, next?.media ?? null)
   }
 
   // --- peer bookkeeping --------------------------------------------------
@@ -869,6 +936,8 @@ export class RoomSession {
     for (const [id, entry] of this.peers) {
       if (!entry.profile) this.greetPeer(id)
     }
+    for (const id of [...this.audioTracks.keys()]) this.syncAudio(id)
+    this.syncMicAudience()
   }
 
   /** Marks a peer alive, announcing it via onPeerJoined the first time. */
@@ -877,6 +946,8 @@ export class RoomSession {
     if (!entry) {
       entry = { profile: null, lastSeen: Date.now() }
       this.peers.set(id, entry)
+      this.leftAt.delete(id)
+      this.syncMicAudience()
       this.onPeerJoined?.(id)
     } else {
       entry.lastSeen = Date.now()
@@ -886,12 +957,10 @@ export class RoomSession {
 
   private dropPeer(id: string): void {
     this.lastGreetAt.delete(id)
-    if (this.audioPeers.delete(id)) {
-      this.onRemoteAudio?.(id, null)
-    }
-    if (this.peers.delete(id)) {
-      this.onPeerLeft?.(id)
-    }
+    const known = this.peers.delete(id)
+    if (known) this.leftAt.set(id, Date.now())
+    this.syncAudio(id)
+    if (known) this.onPeerLeft?.(id)
   }
 
   /**

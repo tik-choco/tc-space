@@ -10,6 +10,8 @@ import {
   EVENT_PEER_CONNECTED,
   EVENT_PEER_DISCONNECTED,
   EVENT_RAW,
+  MEDIA_EVENT_TRACK_ADDED,
+  MEDIA_EVENT_TRACK_REMOVED,
 } from '@tik-choco/mistlib-web'
 import type { ObjectState, PlayerProfile, PlayerState } from '../shared/types'
 import type { ScriptInput } from '../script/ir'
@@ -118,6 +120,11 @@ class FakeNode {
   // Mic surface — unused by these tests but part of the contract.
   setLocalTrackEnabled(): void {}
   registerLocalTrack(): void {}
+  audiences: string[][] = []
+  setLocalTrackAudience(_id: string, ids: string[]): void {
+    this.audiences.push(ids)
+  }
+  publishLocalTrack(): void {}
   unpublishLocalTrack(): void {}
   removeLocalTrack(): void {}
   async createLocalMedia(): Promise<never> {
@@ -215,6 +222,8 @@ beforeEach(async () => {
   fakeNode.neighbors = []
   fakeNode.leftRoom = false
   fakeNode.sendThrows = null
+  fakeNode.neighborsThrow = false
+  fakeNode.audiences = []
   session = await RoomSession.join('lobby', PROFILE)
 })
 
@@ -776,5 +785,100 @@ describe('mic capture the browser does not answer', () => {
     answers[1].reject(new Error('refused'))
     await again
     expect(session.micState).toBe('error')
+  })
+})
+
+// The node links to the same person in the room and in the discovery lobby, and
+// the lobby links it to people in other rooms as well.
+describe('who hears whom', () => {
+  const makeTrack = (extra: object = {}) =>
+    Object.assign(new EventTarget(), { stop: vi.fn(), enabled: true, muted: false, readyState: 'live', ...extra })
+  type Track = ReturnType<typeof makeTrack>
+  const media = (event: number, fromId: string, track?: Track) =>
+    fakeNode.mediaHandler!(event, { fromId, trackId: 'mic', kind: 'audio', track, stream: undefined })
+  let played: Array<[string, unknown]>
+
+  beforeEach(() => {
+    played = []
+    session.onRemoteAudio = (id, m) => played.push([id, m])
+    fakeNode.neighbors = ['p1']
+    fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'p1', null)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('goes back to the other link when the one being played closes', () => {
+    const [room, lobby] = [makeTrack(), makeTrack()]
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', room)
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', lobby)
+    media(MEDIA_EVENT_TRACK_REMOVED, 'p1', lobby)
+    expect(played).toEqual([['p1', room], ['p1', lobby], ['p1', room]])
+  })
+
+  it('keeps playing the new link when an old one is cleared away', () => {
+    const [old, fresh] = [makeTrack(), makeTrack()]
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', old)
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', fresh)
+    media(MEDIA_EVENT_TRACK_REMOVED, 'p1', old)
+    expect(played.at(-1)).toEqual(['p1', fresh])
+  })
+
+  it('notices a track that ended without an event', () => {
+    const [room, lobby] = [makeTrack(), makeTrack()]
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', room)
+    media(MEDIA_EVENT_TRACK_ADDED, 'p1', lobby)
+    lobby.readyState = 'ended'
+    vi.advanceTimersByTime(600)
+    expect(played.at(-1)).toEqual(['p1', room])
+    room.readyState = 'ended'
+    vi.advanceTimersByTime(600)
+    expect(played.at(-1)).toEqual(['p1', null])
+  })
+
+  it('does not play somebody from another room, until they come into this one', () => {
+    const track = makeTrack()
+    media(MEDIA_EVENT_TRACK_ADDED, 'stranger', track)
+    vi.advanceTimersByTime(600)
+    expect(played).toEqual([])
+    fakeNode.neighbors = ['p1', 'stranger']
+    vi.advanceTimersByTime(600)
+    expect(played).toEqual([['stranger', track]])
+    fakeNode.eventHandler!(EVENT_PEER_DISCONNECTED, 'stranger', null)
+    expect(played.at(-1)).toEqual(['stranger', null])
+  })
+
+  describe('our microphone', () => {
+    const turnOn = async () => {
+      const track = makeTrack()
+      vi.spyOn(fakeNode, 'createLocalMedia').mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] } as never)
+      vi.spyOn(fakeNode, 'registerLocalTrack').mockImplementation(((_id: string, t: unknown) => t) as never)
+      await session.setMicEnabled(true)
+    }
+
+    it('goes to the people in the room, a newcomer included', async () => {
+      const publish = vi.spyOn(fakeNode, 'publishLocalTrack')
+      await turnOn()
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(fakeNode.audiences).toEqual([['p1']])
+      fakeNode.eventHandler!(EVENT_PEER_CONNECTED, 'p2', null)
+      expect(fakeNode.audiences.at(-1)).toEqual(['p1', 'p2'])
+    })
+
+    it('waits a moment for somebody who is reloading, then stops sending to them', async () => {
+      await turnOn()
+      fakeNode.neighbors = []
+      fakeNode.eventHandler!(EVENT_PEER_DISCONNECTED, 'p1', null)
+      vi.advanceTimersByTime(5000)
+      expect(fakeNode.audiences).toEqual([['p1']])
+      vi.advanceTimersByTime(6000)
+      expect(fakeNode.audiences).toEqual([['p1'], []])
+    })
+
+    it('is not sent at all when its audience cannot be set', async () => {
+      const publish = vi.spyOn(fakeNode, 'publishLocalTrack')
+      vi.spyOn(fakeNode, 'setLocalTrackAudience').mockImplementation(() => { throw new Error('no') })
+      await turnOn()
+      expect(publish).not.toHaveBeenCalled()
+      expect(session.micState).toBe('error')
+    })
   })
 })

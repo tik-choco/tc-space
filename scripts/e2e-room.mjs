@@ -1,6 +1,6 @@
 // Shared pieces of the multi-client checks (e2e-flows, e2e-immersive, e2e-voice):
 // serving the build, joining one real room, polling, and frame-time sampling.
-import { spawn } from 'node:child_process'
+import { fork, spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -26,6 +26,48 @@ export async function waitFor(page, fn, arg, what, timeoutMs = 30_000) {
  * against dist/ previewed on `port` (run `npm run build` first). Any uncaught
  * page error fails the run, except one matching `tolerate`, which the caller counts itself.
  */
+/** As different as public relays are from each other (ms). */
+const RELAYS = { 'relay-a.test': 30, 'relay-b.test': 80, 'relay-c.test': 160 }
+
+/** Stand-in relays on this machine, each a process of its own. */
+export async function startRelays() {
+  const children = [], ports = {}
+  for (const [host, delay] of Object.entries(RELAYS)) {
+    const child = fork(new URL('./local-relay.mjs', import.meta.url), [String(delay)], { silent: true })
+    children.push(child)
+    ports[host] = await new Promise((resolve, reject) => {
+      child.stdout.once('data', (text) => resolve(Number(text)))
+      child.once('exit', () => reject(new Error('the local relay did not start')))
+    })
+  }
+  return { ports, stop: () => children.forEach((c) => c.kill()) }
+}
+
+/** For the browser: no host but 127.0.0.1 can be reached. */
+export const ISOLATED_ARGS = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-features=WebRtcHideLocalIpsWithMdns']
+
+/** Points a browser context at startRelays() and nothing else; the WebRTC links stay real. `window.__peers` lists them. */
+export async function isolate(ctx, ports) {
+  await ctx.route((url) => url.hostname !== '127.0.0.1', (route) => (/\/relays\.json$/.test(route.request().url())
+    ? route.fulfill({ json: Object.keys(ports).map((host) => `wss://${host}`), headers: { 'access-control-allow-origin': '*' } })
+    : route.abort()))
+  await ctx.addInitScript((ports) => {
+    const Socket = window.WebSocket
+    window.WebSocket = class extends Socket {
+      // Anything but the stand-ins (a relay of this machine's owner, say) goes to a closed port.
+      constructor(url) { super(`ws://127.0.0.1:${ports[new URL(url).hostname] ?? 9}`) }
+    }
+    const Peer = window.RTCPeerConnection
+    window.__peers = []
+    window.RTCPeerConnection = class extends Peer {
+      constructor(config) {
+        super({ ...config, iceServers: [] })
+        window.__peers.push(this)
+      }
+    }
+  }, ports)
+}
+
 export async function runRoomCheck({ name, port, args = [], tolerate = null }, body) {
   const urlArg = process.argv.indexOf('--url')
   const base = urlArg >= 0 ? process.argv[urlArg + 1] : `http://127.0.0.1:${port}`
@@ -36,6 +78,7 @@ export async function runRoomCheck({ name, port, args = [], tolerate = null }, b
     ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
     { stdio: ['ignore', 'ignore', 'inherit'] },
   )
+  const relays = process.argv.includes('--isolated') ? await startRelays() : null
   let browser
   const pageErrors = []
   try {
@@ -51,11 +94,13 @@ export async function runRoomCheck({ name, port, args = [], tolerate = null }, b
         '--disable-renderer-backgrounding',
         '--enable-unsafe-swiftshader',
         ...args,
+        ...(relays ? ISOLATED_ARGS : []),
       ],
     })
     /** Opens a fresh browser profile; `init` scripts run before the app. */
     const newPlayer = async (tag, context = {}, init = []) => {
       const ctx = await browser.newContext(context)
+      if (relays) await isolate(ctx, relays.ports)
       await ctx.addInitScript(() => {
         localStorage.setItem('tc-vrsns2:locale', 'en')
       })
@@ -89,6 +134,7 @@ export async function runRoomCheck({ name, port, args = [], tolerate = null }, b
   } finally {
     await browser?.close()
     preview?.kill()
+    relays?.stop()
   }
 }
 
