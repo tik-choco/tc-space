@@ -79,6 +79,12 @@ const MIC_TRACK_ID = 'mic'
 // be widened before joinRoom.
 const AOI_RANGE = 64
 const PRESENCE_INTERVAL_MS = 500
+/**
+ * Rooms smaller than this keep every peer linked to every other (mistlib holds
+ * up to 30 links), so there is nothing to choose by distance. See sendState.
+ */
+const OVERLAY_POSITION_MIN_PEERS = 16
+
 /** node.updatePosition() cadence — feeds the AOI overlay only, not remote avatars. */
 const POSITION_SYNC_INTERVAL_MS = 1000
 /** Min interval between hello re-sends to a peer that hasn't answered yet. */
@@ -277,7 +283,13 @@ export class RoomSession {
         // then read as spatially near, and the overlay maintained links and
         // routed through them. Scoping this keeps the overlay's idea of "who
         // is near me" to the room the position actually means something in.
-        this.node.updatePosition(s.x, s.y, s.z, this.fullRoomId ?? undefined)
+        //
+        // A small room reports one common point instead. With people even a step
+        // apart, the overlay (mistlib 0.8.0-beta.6) keeps re-picking links to
+        // someone who is just coming back after a reload, and often neither side
+        // ever gets the other's state again; at one point it leaves them alone.
+        const [x, y, z] = this.peers.size < OVERLAY_POSITION_MIN_PEERS ? [0, 0, 0] : [s.x, s.y, s.z]
+        this.node.updatePosition(x, y, z, this.fullRoomId ?? undefined)
       } catch (err) {
         console.debug('[net] updatePosition failed', err)
       }

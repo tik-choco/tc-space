@@ -19,6 +19,7 @@ import type {
 } from '../shared/types'
 import { AvatarRig } from './AvatarRig'
 import { loadBakedSourceClips } from './bakedClips'
+import type { Arrival, ArrivalPeer } from './arrival'
 import { boxTopsAt, groundHeightFor } from './boxGround'
 import { CameraController } from './CameraController'
 import { CharacterController } from './CharacterController'
@@ -493,6 +494,25 @@ export class World {
     // (Not while presenting: the camera belongs to the headset then, and
     // writing it would corrupt the head position the rig is derived from.)
     if (!this.xr.presenting) this.cameraController.update(1)
+  }
+
+  /**
+   * A moment of someone's arrival in a room (see arrival.ts): puts them beside
+   * the people already there, looking at them. Left alone in a headset, where
+   * being moved without asking is unpleasant. Returns true once it is over.
+   */
+  updateArrival(arrival: Arrival, now: number, peers: ArrivalPeer[]): boolean {
+    const me = this.getLocalPose()
+    if (!me) return true
+    if (this.xr.presenting) return false
+    const groundAt = (x: number, z: number, fromY: number): number =>
+      Math.max(0, ...boxTopsAt(x, z, this.worldObjects.walkableBoxes()).filter((top) => top <= fromY))
+    const next = arrival.next(now, { ...me, look: this.cameraController.getRotation().y }, peers, groundAt)
+    if (next === 'done') return true
+    if (!next) return false
+    this.cameraController.setYaw(next.look)
+    this.setLocalPose(next)
+    return false
   }
 
   /**

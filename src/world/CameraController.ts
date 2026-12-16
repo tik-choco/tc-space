@@ -211,6 +211,11 @@ export class CameraController {
     return this.rotation.clone()
   }
 
+  /** Turns the camera to look along `yaw` (three.js convention: 0 looks down -Z). */
+  setYaw(yaw: number): void {
+    this.rotation.y = yaw
+  }
+
   update(delta: number): void {
     // Ease the crouch height blend toward its target rather than snapping —
     // see CROUCH_HEIGHT_EASE_RATE above. Applied multiplicatively on top of

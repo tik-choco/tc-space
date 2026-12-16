@@ -1,0 +1,46 @@
+{"build": "before", "run": 1, "ms": 1636, "who": "Paul", "did": "started a room"}
+{"build": "before", "run": 1, "ms": 4246, "who": "Vera", "did": "opened the invite link and joined"}
+{"build": "before", "run": 1, "ms": 4493, "who": "Fumi", "did": "opened the invite link and joined"}
+{"build": "before", "run": 1, "ms": 7158, "who": "all", "did": "are connected"}
+{"build": "before", "run": 1, "ms": 8952, "who": "all", "did": "distance between them on arrival, metres", "gaps": {"Paul-Fumi": 0, "Paul-Vera": 0, "Fumi-Vera": 0}}
+{"build": "before", "run": 1, "ms": 11700, "who": "Vera", "did": "entered VR (emulated)"}
+{"build": "before", "run": 1, "ms": 20739, "who": "Paul", "did": "spoke, heard by the other two"}
+{"build": "before", "run": 1, "ms": 25916, "who": "Fumi", "did": "spoke, heard by the other two"}
+{"build": "before", "run": 1, "ms": 28517, "who": "Vera", "did": "spoke, heard by the other two"}
+{"build": "before", "run": 1, "ms": 39822, "who": "all", "did": "talked and chatted"}
+{"build": "after", "run": 1, "ms": 1458, "who": "Paul", "did": "started a room"}
+{"build": "after", "run": 1, "ms": 4019, "who": "Fumi", "did": "opened the invite link and joined"}
+{"build": "after", "run": 1, "ms": 4050, "who": "Vera", "did": "opened the invite link and joined"}
+{"build": "after", "run": 1, "ms": 7082, "who": "all", "did": "are connected"}
+{"build": "after", "run": 1, "ms": 8861, "who": "all", "did": "distance between them on arrival, metres", "gaps": {"Paul-Fumi": 2.2, "Paul-Vera": 2.2, "Fumi-Vera": 2.2}}
+{"build": "after", "run": 1, "ms": 8861, "who": "all", "did": "angle off each one's heading at which the others stand, degrees", "turns": {"Paul>Fumi": 30, "Paul>Vera": 30, "Fumi>Paul": 30, "Fumi>Vera": 30, "Vera>Paul": 30, "Vera>Fumi": 30}}
+{"build": "after", "run": 1, "ms": 10862, "who": "Vera", "did": "entered VR (emulated)"}
+{"build": "after", "run": 1, "ms": 25352, "who": "Paul", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 1, "ms": 33501, "who": "Fumi", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 1, "ms": 35171, "who": "Vera", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 1, "ms": 43676, "who": "all", "did": "talked and chatted"}
+{"build": "after", "run": 1, "ms": 48198, "who": "Fumi", "did": "reloaded the page and found the others again"}
+{"build": "after", "run": 2, "ms": 1522, "who": "Paul", "did": "started a room"}
+{"build": "after", "run": 2, "ms": 4093, "who": "Vera", "did": "opened the invite link and joined"}
+{"build": "after", "run": 2, "ms": 4169, "who": "Fumi", "did": "opened the invite link and joined"}
+{"build": "after", "run": 2, "ms": 7103, "who": "all", "did": "are connected"}
+{"build": "after", "run": 2, "ms": 8892, "who": "all", "did": "distance between them on arrival, metres", "gaps": {"Paul-Fumi": 2.2, "Paul-Vera": 2.2, "Fumi-Vera": 2.2}}
+{"build": "after", "run": 2, "ms": 8892, "who": "all", "did": "angle off each one's heading at which the others stand, degrees", "turns": {"Paul>Fumi": 30, "Paul>Vera": 30, "Fumi>Paul": 30, "Fumi>Vera": 30, "Vera>Paul": 30, "Vera>Fumi": 30}}
+{"build": "after", "run": 2, "ms": 10868, "who": "Vera", "did": "entered VR (emulated)"}
+{"build": "after", "run": 2, "ms": 13971, "who": "Paul", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 2, "ms": 15641, "who": "Fumi", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 2, "ms": 17796, "who": "Vera", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 2, "ms": 19801, "who": "all", "did": "talked and chatted"}
+{"build": "after", "run": 2, "ms": 24179, "who": "Fumi", "did": "reloaded the page and found the others again"}
+{"build": "after", "run": 3, "ms": 1502, "who": "Paul", "did": "started a room"}
+{"build": "after", "run": 3, "ms": 4178, "who": "Fumi", "did": "opened the invite link and joined"}
+{"build": "after", "run": 3, "ms": 4289, "who": "Vera", "did": "opened the invite link and joined"}
+{"build": "after", "run": 3, "ms": 7296, "who": "all", "did": "are connected"}
+{"build": "after", "run": 3, "ms": 9076, "who": "all", "did": "distance between them on arrival, metres", "gaps": {"Paul-Fumi": 2.2, "Paul-Vera": 2.2, "Fumi-Vera": 2.2}}
+{"build": "after", "run": 3, "ms": 9076, "who": "all", "did": "angle off each one's heading at which the others stand, degrees", "turns": {"Paul>Fumi": 30, "Paul>Vera": 30, "Fumi>Paul": 30, "Fumi>Vera": 30, "Vera>Paul": 30, "Vera>Fumi": 30}}
+{"build": "after", "run": 3, "ms": 10975, "who": "Vera", "did": "entered VR (emulated)"}
+{"build": "after", "run": 3, "ms": 13991, "who": "Paul", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 3, "ms": 17080, "who": "Fumi", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 3, "ms": 18762, "who": "Vera", "did": "spoke, heard by the other two"}
+{"build": "after", "run": 3, "ms": 28584, "who": "all", "did": "talked and chatted"}
+{"build": "after", "run": 3, "ms": 32440, "who": "Fumi", "did": "reloaded the page and found the others again"}

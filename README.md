@@ -86,6 +86,11 @@ legs, spine and wrists keep the normal animation. Head and hand positions go onl
 people in the room, as `MSG_POSE` (`0x0d`, about 18 per second). Older builds ignore it and
 still see where you stand.
 
+When you join a room, you are placed about two metres from the people already there, facing
+them. Once you move or look around yourself, you are not placed again.
+`npm run test:e2e:newcomers` follows a PC, a phone and an emulated headset from the first
+page to a conversation.
+
 `npm run test:e2e:immersive` checks a build with an emulated Quest 3 (iwer), a PC and a
 phone in one room.
 

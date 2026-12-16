@@ -15,6 +15,7 @@ import type {
   WorldEnvironment,
 } from '../shared/types'
 import { World } from '../world/World'
+import { Arrival, type ArrivalPeer } from '../world/arrival'
 import type { EditTool } from '../world/ObjectEditor'
 import { detectWorldFormat } from '../world/worldFormat'
 import { effectiveFalloffStart } from '../shared/audioFalloff'
@@ -447,6 +448,8 @@ const RESUME_POSITION_SAVE_INTERVAL_MS = 5000
 const RESUME_JOIN_TIMEOUT_MS = 25_000
 /** How often NpcRuntime.observe() is fed fresh player positions for proximity greetings — a per-second cadence is plenty for "someone just walked up", see the R5 contract's §3. */
 const NPC_OBSERVE_INTERVAL_MS = 1000
+/** How often a newcomer's placement beside the others is reconsidered, for the few seconds it takes. */
+const ARRIVAL_INTERVAL_MS = 250
 /** Loudness at or below which an NPC's TTS is treated as silence rather than speech. Well above the analyser's noise floor, well below any voiced sound. */
 const NPC_SILENCE_LEVEL = 0.02
 /** How long an NPC's voice must stay silent before its utterance is considered over. Longer than the gap between words, so a pause mid-sentence never ends the line early. */
@@ -923,7 +926,9 @@ export function useSession(): SessionApi {
    * imperative ref inside an async/interval callback" reasoning as the world
    * mirrors above.
    */
-  const remotePositions = useRef(new Map<string, { x: number; y: number; z: number }>())
+  const remotePositions = useRef(new Map<string, Omit<ArrivalPeer, 'id'>>())
+  /** The newcomer's placement still under way, null once settled (see world/arrival.ts). */
+  const arrivalRef = useRef<Arrival | null>(null)
   /**
    * objectId -> Date.now() of its most recent NPC reply, recorded by the
    * `say` dep below. NpcRuntime keeps this internally but exposes no public
@@ -1518,7 +1523,7 @@ export function useSession(): SessionApi {
         // Feeds NpcRuntime's heard()/observe() below — the render-mirrored
         // world state has no per-peer position accessor, so this is the one
         // place a fresh position for `id` is ever seen.
-        remotePositions.current.set(id, { x: s.x, y: s.y, z: s.z })
+        remotePositions.current.set(id, { x: s.x, y: s.y, z: s.z, ry: s.ry })
         if (vrsnsDebug) vrsnsDebug.states[id] = s
       }
       session.onMicEnded = () => {
@@ -1762,6 +1767,7 @@ export function useSession(): SessionApi {
         attachVoiceDebug(audio)
         wireSession(session, audio, world)
         sessionRef.current = session
+        arrivalRef.current = new Arrival(session.selfId, performance.now())
         setPeerCount(session.peerCount)
         setPhase('joined')
         // Keep the resume record fresh on every successful join (manual or
@@ -1822,6 +1828,7 @@ export function useSession(): SessionApi {
     // have to be loaded again if we meet the same peers in the next room.
     remoteAvatarCids.current.clear()
     remotePositions.current.clear()
+    arrivalRef.current = null
     // Room left: drop every NPC's history/cooldown state so the next room's
     // NPCs (even one reusing the same characterId) start with a clean slate.
     npcRuntimeRef.current.reset()
@@ -2484,7 +2491,11 @@ export function useSession(): SessionApi {
         return
       }
       if (!sessionRef.current) return // join failed — normal error surface handles it
-      if (state.position) worldRef.current?.setLocalPose(state.position)
+      if (state.position) {
+        // Back where they were, not a newcomer.
+        arrivalRef.current = null
+        worldRef.current?.setLocalPose(state.position)
+      }
     },
     [join, leave],
   )
@@ -3476,6 +3487,20 @@ export function useSession(): SessionApi {
       scriptImageCache.current.clear()
     }
   }, [])
+
+  // --- arrival: stand beside the people already here --------------------------
+
+  useEffect(() => {
+    if (phase !== 'joined') return
+    const id = setInterval(() => {
+      const arrival = arrivalRef.current
+      const world = worldRef.current
+      if (!arrival || !world) return
+      const peers = [...remotePositions.current].map(([peerId, pos]) => ({ id: peerId, ...pos }))
+      if (world.updateArrival(arrival, performance.now(), peers)) arrivalRef.current = null
+    }, ARRIVAL_INTERVAL_MS)
+    return () => clearInterval(id)
+  }, [phase])
 
   // --- resume: keep the last position fresh while joined ----------------------
 

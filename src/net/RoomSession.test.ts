@@ -443,14 +443,20 @@ describe('outbound sync', () => {
     // seq, which sidesteps older engines' reorder-buffer jam.
     expect(kindsSentTo(null)).toEqual([MSG_STATE, MSG_STATE])
     expect(sentTo(null).every((s) => s.delivery === 2)).toBe(true)
-    expect(fakeNode.positions).toEqual([[1, 0, -2]]) // second call throttled
+    expect(fakeNode.positions).toHaveLength(1) // second call throttled
 
     vi.advanceTimersByTime(1100)
     session.sendState({ ...STATE, x: 3 })
-    expect(fakeNode.positions).toEqual([
-      [1, 0, -2],
-      [3, 0, -2],
-    ])
+    expect(fakeNode.positions).toHaveLength(2)
+  })
+
+  it('gives the overlay real positions only once a room is too big to link everyone', () => {
+    session.sendState(STATE)
+    expect(fakeNode.positions).toEqual([[0, 0, 0]])
+    for (let i = 0; i < 16; i += 1) fakeNode.eventHandler!(EVENT_OVERLAY, `p${i}`, null)
+    vi.advanceTimersByTime(1100)
+    session.sendState(STATE)
+    expect(fakeNode.positions.at(-1)).toEqual([1, 0, -2])
   })
 
   it('broadcasts chat on the reliable channel', () => {

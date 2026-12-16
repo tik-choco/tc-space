@@ -80,7 +80,7 @@ export async function runRoomCheck({ name, port, args = [], tolerate = null }, b
         await tour.waitFor({ timeout: 2000 }).then(() => tour.click(), () => {})
         return page.evaluate(() => window.__vrsnsDebug.selfId)
       }
-      return { tag, ctx, page, join, joined }
+      return { tag, ctx, page, url: `${base}/?debug`, join, joined }
     }
     const save = (file, data) => writeFileSync(path.join(shots, file), `${JSON.stringify(data, null, 2)}\n`)
     await body({ browser, newPlayer, shots, save })
