@@ -3,10 +3,12 @@
 // Unmounting — leaving the room — ends a live session.
 import { useEffect, useState } from 'preact/hooks'
 import { useTranslation } from '../i18n'
-import { getActiveXr, setXrMicToggle, subscribeActiveXr, watchXrSupport } from './xrHost'
+import { getActiveXr, setXrMicToggle, setXrVoice, subscribeActiveXr, watchXrSupport } from './xrHost'
+import type { VoiceUi } from '../voice/types'
+import type { MicState } from '../ui/uiContract'
 import './xr.css'
 
-export function XrToggle(props: { onToggleMic: () => void }) {
+export function XrToggle(props: { onToggleMic: () => void; micState: MicState; voice: VoiceUi }) {
   const { t } = useTranslation()
   const [supported, setSupported] = useState(false)
   const [, rerender] = useState(0)
@@ -31,6 +33,8 @@ export function XrToggle(props: { onToggleMic: () => void }) {
 
   // X on the left controller mutes through the same function as the HUD voice button.
   setXrMicToggle(props.onToggleMic)
+  // The page's voice panel cannot be seen in a headset; XrManager draws this instead.
+  setXrVoice({ mic: props.micState, selfSpeaking: props.voice.selfSpeaking, rows: props.voice.rows })
 
   // Leaving the room (this component unmounting) must not strand the user inside a headset session.
   useEffect(

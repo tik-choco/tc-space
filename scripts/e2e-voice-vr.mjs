@@ -2,7 +2,8 @@
 // an EMULATED headset (iwer, Meta Quest 3 profile). Each player's microphone is
 // a synthetic tone of its own pitch, and the sound is measured where the app
 // hands it to the speakers, left and right apart, so the check knows whose
-// voice comes out, on which side, and that nobody hears themselves.
+// voice comes out, on which side, and that nobody hears themselves. It also
+// checks the display the wearer sees in VR: own mic state and who is talking.
 //
 //   npm run build && npm run test:e2e:voice-vr   # previews dist/ on :4479
 //   E2E_SHOTS_DIR=<dir>                          # voice-vr.jsonl, screenshots
@@ -21,6 +22,7 @@ const SILENT = -75
 function installHeadset() {
   const device = new window.IWER.XRDevice(window.IWER.metaQuest3)
   device.installRuntime({ forceInstall: true })
+  device.stereoEnabled = true
   device.position.set(0, 1.6, 0)
   device.controllers.left.position.set(-0.2, 1.0, -0.3)
   device.controllers.right.position.set(0.2, 1.0, -0.3)
@@ -50,6 +52,8 @@ function installSound() {
   const tone = (window.__tone = {
     hz: 0,
     asked: 0,
+    /** How the next permission request is answered: null = granted, 'refuse', or 'never'. */
+    answer: null,
     talk(on) { talking = on; if (gain) gain.gain.value = on ? 0.3 : 0 },
     /** [left, right] dB at `hz` in what reaches the speakers. */
     out: (hz) => [0, 1].map((side) => Math.max(-200, ...taps.map((pair) => {
@@ -62,6 +66,10 @@ function installSound() {
   })
   navigator.mediaDevices.getUserMedia = async () => {
     tone.asked++
+    const answer = tone.answer
+    tone.answer = null
+    if (answer === 'refuse') throw new DOMException('test', 'NotAllowedError')
+    if (answer === 'never') await new Promise(() => {})
     const ctx = new AudioContext()
     const osc = ctx.createOscillator()
     osc.frequency.value = tone.hz
@@ -111,10 +119,21 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   }
   const selfSpeaking = (p, on) => waitFor(p.page, (on) =>
     document.querySelector('.voice-panel [data-self]')?.dataset.speaking === String(on), on, `${p.tag} own speaking ${on}`)
+  /** The in-headset display shows exactly this, inside both eyes' view. */
+  const expectHud = async (mic, selfSpeaking, speakers) => {
+    const hud = await waitFor(vr.page, (want) => {
+      const h = window.__vrsnsDebug.xr.voiceHud()
+      const { view } = h ?? {}
+      return view && JSON.stringify([view.mic, view.selfSpeaking, view.speakers.map((s) => s.name)]) === want && h
+    }, JSON.stringify([mic, selfSpeaking, speakers]), `the headset shows mic ${mic}, self ${selfSpeaking}, talking: ${speakers}`)
+    assert.equal(hud.eyes.length, 2, 'both eyes')
+    for (const { x, y } of hud.eyes) assert.ok(Math.max(...x.map(Math.abs), ...y.map(Math.abs)) < 0.8, `the display is inside the view: ${JSON.stringify(hud.eyes)}`)
+  }
+  const shot = async (name) => { await sleep(300); await vr.page.screenshot({ path: `${shots}/headset-${name}.png` }) }
   /** One log line per step; every step up to the exit must still be in the same VR session. */
   const t0 = Date.now()
   const step = async (name, presenting = true) => {
-    const now = await inVr(() => ({ presenting: window.__vrsnsDebug.xr.presenting, sessionsEnded: window.__ended ?? 0, posesSent: window.__vrsnsDebug.xr.sentPoses }))
+    const now = await inVr(() => ({ presenting: window.__vrsnsDebug.xr.presenting, sessionsEnded: window.__ended ?? 0, posesSent: window.__vrsnsDebug.xr.sentPoses, headsetShows: window.__vrsnsDebug.xr.voiceHud()?.view ?? null }))
     const line = { step: name, ms: Date.now() - t0, ...now, vrHearsPc: await hears(vr, pc), pcHearsVr: await hears(pc, vr), vrHearsSelf: await hears(vr, vr), pcHearsSelf: await hears(pc, pc) }
     for (const k of ['vrHearsPc', 'pcHearsVr', 'vrHearsSelf', 'pcHearsSelf']) line[k] = line[k].map((v) => Math.round(v))
     appendFileSync(`${shots}/voice-vr.jsonl`, `${JSON.stringify(line)}\n`)
@@ -133,16 +152,32 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await waitFor(vr.page, () => window.__vrsnsDebug.xr.presenting, null, 'presenting')
   await inVr(() => window.__headset.activeSession.addEventListener('end', () => { window.__ended = (window.__ended ?? 0) + 1 }))
   await waitFor(pc.page, (id) => window.__vrsnsDebug.xr.remotePoses[id], vr.id, 'the PC receives the pose')
+  await expectHud('off', false, [])
   await step('entered VR, mics off')
+  await shot('1-mic-off')
+
+  // --- the wearer can tell a request that hangs, and a refusal, from "off" ---
+  await inVr(() => { window.__tone.answer = 'never' })
+  await pressX()
+  await expectHud('pending', false, [])
+  await shot('2-mic-waiting')
+  await pressX() // gives the request up
+  await expectHud('off', false, [])
+  await inVr(() => { window.__tone.answer = 'refuse' })
+  await pressX()
+  await expectHud('error', false, [])
+  await step('mic refused')
 
   // --- VR to PC: the mic goes on with the controller, inside VR ---
   await pressX()
   await mic(vr, 'on')
   await sleep(1500)
+  await expectHud('on', false, [])
   await expectVoice(pc, vr, false) // an open but quiet mic is not "speaking"
   await talk(vr, true)
   await expectVoice(pc, vr, true)
   await selfSpeaking(vr, true)
+  await expectHud('on', true, [])
   await step('VR talks')
   await pc.page.screenshot({ path: `${shots}/pc-hears-vr.png` })
   await talk(vr, false)
@@ -154,12 +189,15 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await mic(pc, 'on')
   await talk(pc, true)
   await expectVoice(vr, pc, true)
+  await expectHud('on', false, ['Paul'])
   await step('PC talks')
+  await shot('3-pc-talks')
 
   // --- both at once; nobody hears themselves ---
   await talk(vr, true)
   await Promise.all([expectVoice(pc, vr, true), expectVoice(vr, pc, true)])
   await sleep(500)
+  await expectHud('on', true, ['Paul'])
   const both = await step('both talk')
   assert.ok(Math.max(...both.vrHearsSelf, ...both.pcHearsSelf) < SILENT, 'nobody hears themselves')
 
@@ -170,9 +208,25 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await look(-Math.PI / 2)
   await sleep(800)
   const right = (await step('VR looks right')).vrHearsPc
+  await look(Math.PI) // the PC is behind: only the display says who is talking
+  await sleep(500)
+  await expectHud('on', true, ['Paul'])
+  await shot('4-pc-behind-talks')
   await look(0)
   assert.ok(left[1] - left[0] > 3, `looking left puts the PC on the right: ${left}`)
   assert.ok(right[0] - right[1] > 3, `looking right puts the PC on the left: ${right}`)
+
+  // --- the settings panel does not cover it ---
+  const pressB = async () => {
+    await inVr(() => window.__headset.controllers.right.updateButtonValue('b-button', 1))
+    await sleep(200)
+    await inVr(() => window.__headset.controllers.right.updateButtonValue('b-button', 0))
+    await sleep(300)
+  }
+  await pressB()
+  await expectHud('on', true, ['Paul'])
+  await shot('5-settings-open')
+  await pressB()
 
   // --- walking in VR moves the voice the PC hears ---
   const before = await localState(vr)
@@ -192,6 +246,7 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await mic(vr, 'off')
   await expectVoice(pc, vr, false)
   await expectVoice(vr, pc, true)
+  await expectHud('off', false, ['Paul'])
   await step('VR muted, PC talks')
   await pressX()
   await mic(vr, 'on')
@@ -201,13 +256,14 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await mic(pc, 'off')
   await expectVoice(vr, pc, false)
   await expectVoice(pc, vr, true)
+  await expectHud('on', true, [])
   await step('PC muted, VR talks')
   await pc.page.locator('.voice-pill').dispatchEvent('click')
   await mic(pc, 'on')
   await expectVoice(vr, pc, true)
   const last = await step('PC unmuted, still in the same VR session')
   assert.ok(last.posesSent > both.posesSent, 'head and hands kept streaming')
-  assert.deepEqual(await Promise.all([vr, pc].map((p) => p.page.evaluate(() => window.__tone.asked))), [1, 1], 'each mic was asked for once')
+  assert.deepEqual(await Promise.all([vr, pc].map((p) => p.page.evaluate(() => window.__tone.asked))), [3, 1], 'one request per mic, besides the two made to fail')
 
   // --- leaving and re-entering VR keeps the conversation going ---
   await inVr(() => window.__headset.activeSession.end())
@@ -215,10 +271,13 @@ await runRoomCheck({ name: 'voice-vr', port: 4479 }, async ({ newPlayer, shots }
   await sleep(1000)
   await Promise.all([expectVoice(pc, vr, true), expectVoice(vr, pc, true)])
   await step('left VR, both talk', false)
+  assert.equal(await inVr(() => window.__vrsnsDebug.xr.voiceHud()), null, 'the display goes away with VR')
+  await shot('6-after-vr')
   await inVr(() => { window.__ended = 0 })
   await vr.page.locator('.xr-toggle').dispatchEvent('click')
   await waitFor(vr.page, () => window.__vrsnsDebug.xr.presenting, null, 'presenting again')
   await sleep(1000)
   await Promise.all([expectVoice(pc, vr, true), expectVoice(vr, pc, true)])
+  await expectHud('on', true, ['Paul'])
   await step('entered VR again with both mics on')
 })

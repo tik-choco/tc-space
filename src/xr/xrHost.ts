@@ -1,7 +1,8 @@
 // A tiny registry so the HUD button (rendered by the UI layer, which does not
 // own the World) can reach the active immersive controller, and so the world
-// can reach the app's own mic toggle without either importing the other.
+// can reach the app's own mic toggle and voice state without either importing the other.
 import type { XrManager } from './XrManager'
+import type { XrVoice } from './voiceHud'
 
 let active: XrManager | null = null
 let micToggle: (() => void) | null = null
@@ -30,6 +31,17 @@ export function setXrMicToggle(fn: (() => void) | null): void {
 
 export function toggleMicFromXr(): void {
   micToggle?.()
+}
+
+let voice: XrVoice = { mic: 'off', selfSpeaking: false, rows: [] }
+
+/** Mic state and who is talking, handed over by the HUD each render for the in-headset display. */
+export function setXrVoice(v: XrVoice): void {
+  voice = v
+}
+
+export function getXrVoice(): XrVoice {
+  return voice
 }
 
 /**

@@ -5,6 +5,7 @@
 // null and every call site is a no-op) — it never touches gameplay state.
 import type { PlacedObject, PlayerState } from '../shared/types'
 import type { XrPose } from '../net/protocol'
+import type { XrManager } from '../xr/XrManager'
 
 /** Live view of the immersive (WebXR) layer, for the e2e suite (see World.installXrDebug). */
 export type XrDebug = {
@@ -17,6 +18,8 @@ export type XrDebug = {
   rig: { x: number; y: number; z: number; yaw: number } | null
   moveMode: 'smooth' | 'teleport'
   turnMode: 'snap' | 'smooth'
+  /** The in-headset voice display: its content and its place in each eye's view (-1..1). Null outside VR. */
+  voiceHud(): ReturnType<XrManager['voiceHudDebug']>
   /** World positions of a peer's head/hands AS RENDERED (VRM bones / primitive proxies); null = unknown peer, null part = not shown. */
   remoteAvatar(peerId: string): {
     head: { x: number; y: number; z: number } | null

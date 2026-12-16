@@ -1343,6 +1343,7 @@ export class World {
       get rig() { return w.xr.rigDebug() },
       get moveMode() { return w.xr.moveMode },
       get turnMode() { return w.xr.turnMode },
+      voiceHud: () => w.xr.voiceHudDebug(),
       remoteAvatar: (id: string) => {
         const view = w.remotes.get(id)
         if (!view) return null

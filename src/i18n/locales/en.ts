@@ -206,6 +206,7 @@ export const en = {
   'xr.menu.snap': 'Snap',
   'xr.menu.mic': 'Mute / unmute',
   'xr.menu.close': 'Close',
+  'xr.voice.micPending': 'Waiting for mic… (X cancels)',
   'hud.hintCrouch': 'Crouch',
   'hud.hintMenu': 'Menu',
   'hud.locked': 'World locked',

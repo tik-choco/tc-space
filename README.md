@@ -72,6 +72,10 @@ People in the same room on a PC or phone see your head and both hands move.
 | B / Y | Settings: smooth or teleport movement, snap or smooth turning, exit |
 | Trigger | Interact with the object you point at |
 
+Low in your view, the headset shows your microphone (on, off, waiting for permission, error)
+and the names of the people talking, including anyone behind you. While the settings are
+open it moves above them.
+
 With teleport movement, push the left stick forward to aim and release it to go. The edges
 of the view darken while the stick moves you. Walking around your real room moves the
 avatar by the same distance. Hand tracking without controllers shows your hands, but

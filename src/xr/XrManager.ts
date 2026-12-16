@@ -31,7 +31,8 @@ import type { XrPose } from '../net/protocol'
 import { t } from '../i18n'
 import { aimTeleport, type TeleportHit } from './teleport'
 import { loadXrPrefs, saveXrPrefs, type MoveMode, type TurnMode, type XrPrefs } from './xrPrefs'
-import { toggleMicFromXr } from './xrHost'
+import { getXrVoice, toggleMicFromXr } from './xrHost'
+import { VoiceHud, type VoiceHudView, type XrVoice } from './voiceHud'
 import {
   applyDeadzone,
   EdgeButton,
@@ -133,6 +134,10 @@ export class XrManager {
   private readonly vignette: THREE.Mesh
   private readonly vignetteMat: THREE.ShaderMaterial
   private vignetteLevel = 0
+
+  // Own mic state and who is talking.
+  private readonly voiceHud = new VoiceHud()
+  private shownVoice: XrVoice | null = null
 
   // In-VR settings panel.
   private menuOpen = false
@@ -240,6 +245,21 @@ export class XrManager {
   }
   rigDebug(): { x: number; y: number; z: number; yaw: number } | null {
     return this.session ? { x: this.rig.position.x, y: this.rig.position.y, z: this.rig.position.z, yaw: this.rigYaw } : null
+  }
+
+  /** What the in-headset voice display shows, and where it lands in each eye (-1..1 = inside that eye's view). */
+  voiceHudDebug(): { view: VoiceHudView; eyes: { x: [number, number]; y: [number, number] }[] } | null {
+    if (!this.session) return null
+    const { mesh } = this.voiceHud
+    const { width, height } = mesh.geometry.parameters
+    mesh.updateWorldMatrix(true, false)
+    const eyes = this.host.renderer.xr.getCamera().cameras.map((eye) => {
+      const at = (x: number, y: number) =>
+        new THREE.Vector3(x, y, 0).applyMatrix4(mesh.matrixWorld).applyMatrix4(eye.matrixWorldInverse).applyMatrix4(eye.projectionMatrix)
+      const [a, b] = [at(-width / 2, -height / 2), at(width / 2, height / 2)]
+      return { x: [a.x, b.x] as [number, number], y: [a.y, b.y] as [number, number] }
+    })
+    return { view: this.voiceHud.view, eyes }
   }
 
   subscribe(cb: () => void): () => void {
@@ -365,7 +385,8 @@ export class XrManager {
     camera.position.set(0, 0, 0)
     camera.quaternion.identity()
     this.rig.add(camera)
-    camera.add(this.vignette)
+    camera.add(this.vignette, this.voiceHud.mesh)
+    this.shownVoice = null
     for (let i = 0; i < 2; i++) this.rig.add(this.grips[i], this.rays[i])
     scene.add(this.arcLine, this.marker, this.menuMesh)
     this.host.setDrive(this.drive)
@@ -390,7 +411,8 @@ export class XrManager {
     renderer.xr.enabled = false
     this.host.setDrive(null)
     this.drive.vx = this.drive.vz = 0
-    camera.remove(this.vignette)
+    camera.remove(this.vignette, this.voiceHud.mesh)
+    this.voiceHud.setMenuOpen(false)
     this.vignette.visible = false
     this.rig.remove(camera)
     for (let i = 0; i < 2; i++) this.rig.remove(this.grips[i], this.rays[i])
@@ -433,6 +455,7 @@ export class XrManager {
     ;(this.marker.material as THREE.Material).dispose()
     this.vignette.geometry.dispose()
     this.vignetteMat.dispose()
+    this.voiceHud.dispose()
     this.menuMesh.geometry.dispose()
     ;(this.menuMesh.material as THREE.Material).dispose()
     this.menuTex.dispose()
@@ -443,6 +466,7 @@ export class XrManager {
   /** Before CharacterController.update: read input, decide the drive. */
   beforePhysics(delta: number): void {
     if (!this.session) return
+    this.syncVoice()
     const { camera } = this.host
     const s = this.s
     const drive = this.drive
@@ -561,6 +585,15 @@ export class XrManager {
     this.vignetteLevel += (target - this.vignetteLevel) * (1 - Math.exp(-(target > this.vignetteLevel ? 12 : 5) * delta))
     this.vignetteMat.uniforms.uLevel.value = this.vignetteLevel
     this.vignette.visible = this.vignetteLevel > 0.01
+  }
+
+  private syncVoice(): void {
+    const voice = getXrVoice()
+    if (voice === this.shownVoice) return // a new object only when the HUD rendered
+    const micChanged = voice.mic !== this.shownVoice?.mic
+    this.shownVoice = voice
+    this.voiceHud.update(voice)
+    if (micChanged && this.menuOpen) this.redrawMenu()
   }
 
   /** After CharacterController.update: put the rig over the (collided) root, keep the panel/pose up to date. */
@@ -699,7 +732,7 @@ export class XrManager {
       { id: 'move:teleport', x: 420, ...r1, w: 200, label: () => t('xr.menu.teleport'), active: () => this.prefs.moveMode === 'teleport' },
       { id: 'turn:snap', x: 200, ...r2, w: 200, label: () => t('xr.menu.snap'), active: () => this.prefs.turnMode === 'snap' },
       { id: 'turn:smooth', x: 420, ...r2, w: 200, label: () => t('xr.menu.smooth'), active: () => this.prefs.turnMode === 'smooth' },
-      { id: 'mic', x: 200, ...r3, w: 420, label: () => t('xr.menu.mic'), active: () => false },
+      { id: 'mic', x: 200, ...r3, w: 420, label: () => t('xr.menu.mic'), active: () => getXrVoice().mic === 'on' },
       { id: 'exit', x: 200, ...r4, w: 200, label: () => t('xr.exit'), active: () => false },
       { id: 'close', x: 420, ...r4, w: 200, label: () => t('xr.menu.close'), active: () => false },
     ]
@@ -708,6 +741,7 @@ export class XrManager {
   private setMenu(open: boolean): void {
     this.menuOpen = open
     this.menuMesh.visible = open
+    this.voiceHud.setMenuOpen(open)
     this.aiming = false
     if (!open) return
     // Float the panel ~1 m ahead of where the head faces, at chest-to-eye height, facing the user. It stays put in the world.

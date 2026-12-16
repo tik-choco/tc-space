@@ -204,6 +204,7 @@ export const zh: Dict = {
   'xr.menu.snap': '瞬转',
   'xr.menu.mic': '静音 / 取消静音',
   'xr.menu.close': '关闭',
+  'xr.voice.micPending': '正在等待麦克风…（按 X 取消）',
   'hud.hintCrouch': '蹲下',
   'hud.hintMenu': '菜单',
   'hud.locked': '世界已锁定',

@@ -677,7 +677,7 @@ export function GameOverlay(props: GameOverlayProps) {
             </span>
             <span class="voice-label">{voiceLabel}</span>
           </button>
-          <XrToggle onToggleMic={props.onToggleMic} />
+          <XrToggle onToggleMic={props.onToggleMic} micState={micState} voice={props.voice} />
           {/* The direct way into object editing (the other two are a
               right-click / long press on the object itself, and the Objects
               panel's button). Hidden outright when there is nothing to edit:

@@ -204,6 +204,7 @@ export const ja: Dict = {
   'xr.menu.snap': 'スナップ',
   'xr.menu.mic': 'ミュート切り替え',
   'xr.menu.close': '閉じる',
+  'xr.voice.micPending': 'マイクの許可待ち…（Xで取り消し）',
   'hud.hintCrouch': 'しゃがむ',
   'hud.hintMenu': 'メニュー',
   'hud.locked': 'ワールドをロック中',
