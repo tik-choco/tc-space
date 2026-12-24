@@ -41,6 +41,7 @@
     "test:e2e:newcomers": "node scripts/e2e-newcomers.mjs",
     "test:e2e:rejoin": "node scripts/e2e-rejoin.mjs",
     "test:e2e:voice": "node scripts/e2e-voice.mjs",
+    "test:e2e:csp": "node scripts/e2e-csp.mjs",
     "test:e2e:voice-vr": "node scripts/e2e-voice-vr.mjs"
   },
   "dependencies": {

@@ -215,12 +215,15 @@ a memo, close the page, and find the envelope later, in any paired browser. Code
 - E2E verification: `npm run test:e2e` (Playwright; two headless browsers join
   a real room over Nostr signaling + WebRTC and assert discovery, position
   sync, and chat). Needs network access; not run in CI.
+- The built page carries a Content-Security-Policy (`vite.config.ts`; the dev
+  server does not). After adding a feature that loads scripts, workers or
+  WebAssembly, run `npm run build && npm run test:e2e:csp`; it uses no network.
 
 ## Web Storage keys
 
-- Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`, `tc-shared-did-identity-cid-v1`
+- Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`
 - Read-only foreign localStorage: `tc-storage-snapshot-v1`
-- App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room), `tc-vrsns2-did-identity-v1`
+- App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room)
 - App-local localStorage for VR comfort settings: `tc-vrsns2:xr-prefs-v1` (movement and turning mode)
 - App-local localStorage for real-space mode: `tc-vrsns2:real-space-v1` (resident ID and position)
 - App-local localStorage for the MISTL Companion connection: `tc-vrsns2:companion-v1` (address and device token)
