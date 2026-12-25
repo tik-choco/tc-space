@@ -40,7 +40,7 @@ function render(initialRoomId = 'plaza') {
   )
 }
 
-it.each(['en', 'ja', 'zh-CN'] as const)('describes the room input in %s', (locale) => {
+it.each(['en', 'ja', 'zh-CN', 'zh-TW'] as const)('describes the room input in %s', (locale) => {
   setLocale(locale)
   for (const roomId of ['friend-room', 'bad room!']) {
     const invalid = roomId === 'bad room!'
@@ -62,6 +62,7 @@ it.each([
   ['en', 'Room visibility', 'Join by invite link or room ID', 'Listed in public rooms'],
   ['ja', 'ルームの表示設定', '招待リンクまたはルームIDで参加', '公開ルーム一覧に表示'],
   ['zh-CN', '房间可见性', '通过邀请链接或房间 ID 加入', '在公开房间列表中显示'],
+  ['zh-TW', '房間可見性', '透過邀請連結或房間 ID 加入', '在公開房間列表中顯示'],
 ] as const)('labels both room visibility choices in %s', (locale, legend, privateLabel, publicLabel) => {
   setLocale(locale)
   const group = render().find((node) => node.type === 'fieldset')!

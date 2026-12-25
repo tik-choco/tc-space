@@ -7,8 +7,8 @@
 //
 // Locale files live in ./locales; en.ts is the canonical key catalog and every
 // other file is a Partial of it. The offered set is English, Japanese and
-// Chinese — the three the owner asked for (2026-08-05); see the Locale union
-// below. A language can return by deleting nothing but the LOCALES/DICTS
+// Chinese — the three the owner asked for (2026-08-05) — with Simplified (zh.ts)
+// and Traditional (zhTW.ts) as separate catalogs; see the Locale union below. A language can return by deleting nothing but the LOCALES/DICTS
 // entries and the import (the dir-flip machinery is locale-driven and will
 // pick up an rtl: true entry automatically).
 
@@ -16,6 +16,7 @@ import { useEffect, useState } from 'preact/hooks'
 import en, { type Dict, type TranslationKey } from './locales/en'
 import ja from './locales/ja'
 import zh from './locales/zh'
+import zhTW from './locales/zhTW'
 
 export type { TranslationKey } from './locales/en'
 
@@ -50,7 +51,7 @@ const DICTS: Partial<Record<Locale, Dict>> = {
   ja,
   zh,
   'zh-CN': zh,
-  'zh-TW': zh,
+  'zh-TW': zhTW,
 }
 
 function isLocale(value: string): value is Locale {

@@ -290,7 +290,7 @@ it.each(['new-avatar', null])('keeps profile edits when joining another room wit
   ])
 })
 
-it.each(['en', 'ja', 'zh-CN'] as const)('reviews a pasted room invite before joining in %s', (locale) => {
+it.each(['en', 'ja', 'zh-CN', 'zh-TW'] as const)('reviews a pasted room invite before joining in %s', (locale) => {
   setLocale(locale)
   const initial = initialize('?room=other-room&debug')
   const editRoom = initial.find((node) => node.props.id === 'join-room')?.props.onInput as (event: unknown) => void
@@ -335,7 +335,7 @@ it.each([
   ['en', 'This invite link contains an invalid room ID. Enter a valid room ID to join.'],
   ['ja', '招待リンクのルームIDが無効です。参加するには有効なルームIDを入力してください。'],
   ['zh-CN', '此邀请链接中的房间 ID 无效。请输入有效的房间 ID 以加入。'],
-  ['zh-TW', '此邀请链接中的房间 ID 无效。请输入有效的房间 ID 以加入。'],
+  ['zh-TW', '此邀請連結中的房間 ID 無效。請輸入有效的房間 ID 以加入。'],
 ] as const)('shows the malformed invite warning in %s and leaves the room editable', (locale, warning) => {
   setLocale(locale)
   const form = initialize('?room=bad%20room')
@@ -358,6 +358,7 @@ it.each([
   ['en', 'This invite is for room friend-room.'],
   ['ja', 'この招待リンクの参加先は「friend-room」です。'],
   ['zh-CN', '此邀请链接指向房间「friend-room」。'],
+  ['zh-TW', '此邀請連結指向房間「friend-room」。'],
 ] as const)('prefills and identifies a valid invite in %s until the room is edited', (locale, destination) => {
   setLocale(locale)
   const form = initialize('?room=friend-room')
@@ -379,7 +380,7 @@ it.each([
   ['en', 'Retry saved room'],
   ['ja', '保存したルームへの参加を再試行'],
   ['zh-CN', '重试加入已保存的房间'],
-  ['zh-TW', '重试加入已保存的房间'],
+  ['zh-TW', '重試加入已儲存的房間'],
 ] as const)('retries a failed resume with the saved room and profile in %s', async (locale, label) => {
   setLocale(locale)
   let finishRetry!: () => void
@@ -419,10 +420,12 @@ it.each([
   ['en', 'timeout', 'The connection took too long. Try joining again.'],
   ['ja', 'timeout', '接続に時間がかかりすぎました。もう一度参加してください。'],
   ['zh-CN', 'timeout', '连接耗时过长，请重新加入。'],
+  ['zh-TW', 'timeout', '連線耗時過長，請重新加入。'],
   ['en', 'invalidRoom', 'Room name may use letters, digits, hyphen and underscore only (max 64).'],
   ['en', 'unknown', 'Could not join the room. Try joining again.'],
   ['ja', 'unknown', 'ルームに参加できませんでした。もう一度参加してください。'],
   ['zh-CN', 'unknown', '无法加入房间，请重试。'],
+  ['zh-TW', 'unknown', '無法加入房間，請重試。'],
 ] as const)('recovers from a first manual join failure in %s (%s)', (locale, code, guidance) => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
   setLocale(locale)
@@ -475,6 +478,7 @@ it.each([
   ['en', 'Reconnecting to "resume-room"…', 'Choose another room'],
   ['ja', 'ルーム「resume-room」に再接続中…', '別のルームを選ぶ'],
   ['zh-CN', '正在重新连接到房间「resume-room」…', '选择其他房间'],
+  ['zh-TW', '正在重新連線到房間「resume-room」…', '選擇其他房間'],
 ] as const)('shows the saved room and allows switching during reconnect in %s', (locale, message, label) => {
   setLocale(locale)
   resumeJoin.mockImplementationOnce(() => {
@@ -553,6 +557,7 @@ it.each([
   ['en', 'Retry preview', 'Back to join form', 'The 3D preview couldn’t start. Try again, or return to the join form if it still won’t start.'],
   ['ja', 'プレビューを再試行', '参加フォームに戻る', '3Dプレビューを開始できませんでした。再試行しても開始できない場合は、参加フォームに戻れます。'],
   ['zh-CN', '重试预览', '返回加入表单', '无法启动 3D 预览。请重试，如果仍无法启动，可以返回加入表单。'],
+  ['zh-TW', '重試預覽', '返回加入表單', '無法啟動 3D 預覽。請重試，如果仍無法啟動，可以返回加入表單。'],
 ] as const)('recovers from a failed controls preview in %s', (locale, retry, exit, error) => {
   setLocale(locale)
   const open = openPreview()
@@ -579,6 +584,7 @@ it.each([
   ['en', 'Back to join form', "3D can't start on this device, so here is a summary of the controls instead.", 'hardware acceleration'],
   ['ja', '参加フォームに戻る', 'この端末では3Dを開始できないため、操作方法の一覧を表示しています。', 'ハードウェアアクセラレーション'],
   ['zh-CN', '返回加入表单', '此设备无法启动 3D，因此改为显示操作说明。', '硬件加速'],
+  ['zh-TW', '返回加入表單', '此裝置無法啟動 3D，因此改為顯示操作說明。', '硬體加速'],
 ] as const)('shows static controls instead of a 3D preview when WebGL is already known to be unavailable in %s', (locale, exit, alert, help) => {
   setLocale(locale)
   session.errorCode = 'renderer'
