@@ -50,7 +50,7 @@ cp .env.example .env   # Optional: MISTLIB_LOCAL for local engine development
 npm run dev
 ```
 
-The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mistlib-web`. CI installs the latest versions of both before type-checking and building.
+The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mistlib-web`. The deploy ships the locked versions, or the latest wrapper and the engine it supports once that engine is newer.
 
 Branches: `main` (release) / `develop` (work).
 

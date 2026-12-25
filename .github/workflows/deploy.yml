@@ -45,19 +45,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Always ship the latest mistlib engine and wrapper without changing
-      # package files. Versions are read from the installed package.json files
-      # rather than `npm ls`, which exits non-zero once latest no longer matches
-      # the pins in package.json. The type-check in the build step gates
-      # deployment: API breaks fail the build and the previous Pages deploy
-      # stays live.
-      - name: Install latest mistlib
+      # Ship a newer mistlib as soon as the latest wrapper supports one, without
+      # changing package files, but never an engine older than the locked one.
+      # Versions are read from the installed package.json files rather than
+      # `npm ls`, which exits non-zero once they no longer match the pins in
+      # package.json. The type-check in the build step gates deployment: API
+      # breaks fail the build and the previous Pages deploy stays live.
+      - name: Install a newer mistlib if there is one
         run: |
           # The wrapper declares the engine version it supports as a peer
           # dependency, so pair the latest wrapper with that engine instead of
           # engine@latest (which fails to resolve once the engine is ahead).
-          peer=$(npm view @tik-choco/mistlib-web@latest 'peerDependencies.@tik-choco/mistlib')
-          npm install --no-save @tik-choco/mistlib-web@latest "@tik-choco/mistlib@${peer:-latest}"
+          locked=$(node -p "require('./node_modules/@tik-choco/mistlib/package.json').version")
+          web=$(npm view @tik-choco/mistlib-web@latest version)
+          peer=$(npm view "@tik-choco/mistlib-web@${web}" 'peerDependencies.@tik-choco/mistlib')
+          if npx --yes semver@7 --include-prerelease --range ">${locked}" "${peer}"; then
+            npm install --no-save "@tik-choco/mistlib-web@${web}" "@tik-choco/mistlib@${peer}"
+          else
+            echo "keeping mistlib ${locked}: mistlib-web ${web} supports ${peer}"
+          fi
           node -e "for (const p of ['@tik-choco/mistlib', '@tik-choco/mistlib-web']) console.log(p, JSON.parse(require('fs').readFileSync('node_modules/' + p + '/package.json', 'utf8')).version)"
 
       - name: Build
