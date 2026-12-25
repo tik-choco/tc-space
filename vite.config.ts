@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import preact from '@preact/preset-vite'
 
 // js-aruco2 writes to top-level `this`, which Node binds to module.exports.
@@ -10,6 +10,23 @@ const arucoCommonJs = {
     if (!/\/js-aruco2\/src\/(aruco|cv)\.js$/.test(id)) return
     return code.replace(/^this\.(AR|CV) =/m, 'module.exports.$1 =').replace('this.CV || require(', 'require(')
   },
+}
+
+// GitHub Pages cannot send headers, so the policy travels in the page. Only in
+// the build: the dev server relies on inline scripts. connect-src is left open
+// because relays and AI endpoints are chosen at run time.
+const contentSecurityPolicy = [
+  "script-src 'self' 'wasm-unsafe-eval'", // mistlib and the splat sorter are WebAssembly
+  'worker-src blob:', // both start their workers from blob URLs
+  "object-src 'none'",
+  "base-uri 'none'",
+].join('; ')
+const csp: Plugin = {
+  name: 'content-security-policy',
+  apply: 'build',
+  transformIndexHtml: () => [
+    { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy }, injectTo: 'head-prepend' },
+  ],
 }
 
 // https://vite.dev/config/
@@ -38,7 +55,7 @@ export default defineConfig(({ mode }) => {
 
   return {
   base: process.env.VITE_BASE_PATH || '/',
-  plugins: [preact(), { ...arucoCommonJs, enforce: 'pre' }],
+  plugins: [preact(), { ...arucoCommonJs, enforce: 'pre' }, csp],
   resolve: { alias },
   optimizeDeps: {
     exclude: ['@tik-choco/mistlib', '@tik-choco/mistlib-web'],

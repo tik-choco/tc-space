@@ -4,8 +4,33 @@
 // and chat delivery. Without the flag this module is inert (vrsnsDebug is
 // null and every call site is a no-op) — it never touches gameplay state.
 import type { PlacedObject, PlayerState } from '../shared/types'
+import type { XrPose } from '../net/protocol'
+import type { XrManager } from '../xr/XrManager'
+
+/** Live view of the immersive (WebXR) layer, for the e2e suite (see World.installXrDebug). */
+export type XrDebug = {
+  presenting: boolean
+  /** MSG_POSE frames this tab has sent. */
+  sentPoses: number
+  /** Latest pose received from each peer currently in VR (avatar-root frame, as on the wire). */
+  remotePoses: Record<string, XrPose>
+  /** The local rig's world placement while presenting, else null. */
+  rig: { x: number; y: number; z: number; yaw: number } | null
+  moveMode: 'smooth' | 'teleport'
+  turnMode: 'snap' | 'smooth'
+  /** The in-headset voice display: its content and its place in each eye's view (-1..1). Null outside VR. */
+  voiceHud(): ReturnType<XrManager['voiceHudDebug']>
+  /** World positions of a peer's head/hands AS RENDERED (VRM bones / primitive proxies); null = unknown peer, null part = not shown. */
+  remoteAvatar(peerId: string): {
+    head: { x: number; y: number; z: number } | null
+    left: { x: number; y: number; z: number } | null
+    right: { x: number; y: number; z: number } | null
+  } | null
+}
 
 export type VrsnsDebug = {
+  /** Immersive layer state; set by the World (null until one exists). */
+  xr: XrDebug | null
   selfId: string | null
   phase: string
   peers: string[]
@@ -135,6 +160,7 @@ function createBag(): VrsnsDebug | null {
     return null
   }
   const bag: VrsnsDebug = {
+    xr: null,
     selfId: null,
     phase: 'idle',
     peers: [],

@@ -11,6 +11,22 @@ import { gazeQuaternion } from './gazeMath'
 import { buildProceduralClips } from './proceduralClips'
 import { createPrimitiveAvatar, PRIMITIVE_AVATAR_HEIGHT, type PrimitiveAvatar } from './primitiveAvatar'
 import { disposeVrm } from './vrmLoader'
+import { applyTwoBoneIk } from '../xr/boneIk'
+import type { RemotePoseTracker } from '../xr/remotePose'
+
+/**
+ * A VR user's standing eye height assumed by the wire format. MSG_POSE carries
+ * the user's REAL metres, so the receiver scales the whole pose uniformly
+ * (about the feet) by avatarEye / this: a short avatar gets proportionally
+ * short arms, and a hand lands where it would on a user of the avatar's size.
+ */
+const REFERENCE_EYE_HEIGHT = 1.6
+const _poseV = new THREE.Vector3()
+const _poseHint = new THREE.Vector3()
+const _poseQ = new THREE.Quaternion()
+const _poseChain = new THREE.Quaternion()
+const _poseWant = new THREE.Quaternion()
+const _poseRootQ = new THREE.Quaternion()
 
 /** Scratch object reused every frame by applyGaze() — this runs in the render loop, so no per-frame allocations. */
 const _gazeQuat = new THREE.Quaternion()
@@ -49,6 +65,10 @@ export class AvatarRig {
   private mouthExpressionName: string | null = null
   /** True when the loaded VRM is a VRM 0.x source — see applyGaze()'s doc for why that needs an axis conjugation. */
   private flipVrm0 = false
+  /** Remote immersive pose source (see setImmersivePose), or null for plain animation. */
+  private poseSource: RemotePoseTracker | null = null
+  /** True once this rig has written head/arm bones from a pose — they must be reset before the mixer runs again, see update(). */
+  private poseTouched = false
 
   constructor(color: string) {
     this.root = new THREE.Group()
@@ -133,6 +153,42 @@ export class AvatarRig {
     this.currentAction = action
   }
 
+  /** Attach (or detach with null) the tracker whose smoothed head/hand pose overrides the animation while it has weight. */
+  setImmersivePose(source: RemotePoseTracker | null): void {
+    this.poseSource = source
+  }
+
+  /** Eye height of the current visual, metres above the feet. */
+  private eyeHeight(): number {
+    return this.height - (this.vrm ? 0.1 : 0.19)
+  }
+
+  /**
+   * World positions of the head and hands AS RENDERED (VRM bones / primitive
+   * proxies), for tests that must check what a viewer sees rather than what
+   * arrived on the wire. The flags say which points exist and are shown.
+   */
+  getRenderedPoints(out: { head: THREE.Vector3; left: THREE.Vector3; right: THREE.Vector3 }): { head: boolean; left: boolean; right: boolean } {
+    this.root.updateWorldMatrix(true, true)
+    if (this.vrm) {
+      const h = this.vrm.humanoid
+      const head = h.getRawBoneNode('head')
+      const l = h.getRawBoneNode('leftHand')
+      const r = h.getRawBoneNode('rightHand')
+      head?.getWorldPosition(out.head)
+      l?.getWorldPosition(out.left)
+      r?.getWorldPosition(out.right)
+      return { head: !!head, left: !!l, right: !!r }
+    }
+    if (this.primitive) {
+      this.primitive.head.getWorldPosition(out.head)
+      this.primitive.hands[0].getWorldPosition(out.left)
+      this.primitive.hands[1].getWorldPosition(out.right)
+      return { head: true, left: this.primitive.hands[0].visible, right: this.primitive.hands[1].visible }
+    }
+    return { head: false, left: false, right: false }
+  }
+
   /** Hide the head (VRM) / whole body (primitive) while in first person. */
   setFirstPerson(firstPerson: boolean): void {
     if (this.firstPerson === firstPerson) return
@@ -153,12 +209,19 @@ export class AvatarRig {
    */
   update(delta: number, presence?: { gazeYaw: number; gazePitch: number; mouthWeight: number }): void {
     this.animTime += delta
+    const pose = this.poseSource?.engaged ? this.poseSource : null
     if (this.vrm) {
+      // A bone the active clips don't animate keeps whatever we last wrote to
+      // it, so a pose that ended would leave the head/arms stuck. Putting them
+      // back to the normalized rest (identity) first makes the mixer's output
+      // (or rest) the base again, every frame, and the pose a pure overlay.
+      if (this.poseTouched) this.resetPoseBones()
       this.mixer?.update(delta)
       if (presence) {
         this.applyGaze(presence.gazeYaw, presence.gazePitch)
         this.applyMouth(presence.mouthWeight)
       }
+      if (pose) this.applyPoseVrm(pose)
       this.vrm.update(delta)
     } else if (this.primitive) {
       const motion = PRIMITIVE_MOTION[this.anim]
@@ -167,6 +230,7 @@ export class AvatarRig {
       const targetY = motion.baseY + motion.amp * Math.sin(this.animTime * motion.freq)
       group.position.y += (targetY - group.position.y) * k
       group.rotation.x += (motion.lean - group.rotation.x) * k
+      if (pose || this.poseTouched) this.applyPosePrimitive(pose)
     }
   }
 
@@ -251,6 +315,97 @@ export class AvatarRig {
   private applyMouth(weight: number): void {
     if (!this.mouthExpressionName) return
     this.vrm?.expressionManager?.setValue(this.mouthExpressionName, weight)
+  }
+
+  private static readonly POSE_BONES = [
+    'head', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm',
+  ] as const
+
+  private resetPoseBones(): void {
+    this.poseTouched = false
+    const humanoid = this.vrm?.humanoid
+    if (!humanoid) return
+    for (const name of AvatarRig.POSE_BONES) humanoid.getNormalizedBoneNode(name)?.quaternion.identity()
+  }
+
+  /**
+   * Layers a VR user's head rotation and hand positions over this frame's
+   * animation (after mixer.update, before vrm.update — same slot as gaze).
+   * Everything is solved in world space so VRM 0.x (scene spun a half turn)
+   * and 1.0 need no per-version handling; see boneIk.ts. Missing bones are
+   * skipped individually.
+   */
+  private applyPoseVrm(src: RemotePoseTracker): void {
+    const vrm = this.vrm
+    if (!vrm) return
+    const humanoid = vrm.humanoid
+    this.root.updateWorldMatrix(true, false)
+    vrm.scene.updateWorldMatrix(false, true)
+    const scale = Math.min(1.5, Math.max(0.5, this.eyeHeight() / REFERENCE_EYE_HEIGHT))
+
+    const head = humanoid.getNormalizedBoneNode('head')
+    if (head && head.parent && src.head.weight > 0.001) {
+      // Orientation of the head in the avatar frame -> bone local:
+      //   local = parentChain^-1 * want * sceneRest
+      // where parentChain is every ancestor between the rig root and the head
+      // as animated THIS frame, and sceneRest is the VRM scene's own rotation
+      // (identity for 1.0, a half turn for a rotated 0.x) — the normalized
+      // bones' rest orientation. For a 0.x model facing +Z with an identity
+      // pose, want=I gives local=I, as it must.
+      _poseChain.identity()
+      for (let n: THREE.Object3D | null = head.parent; n && n !== this.root; n = n.parent) {
+        _poseChain.premultiply(n.quaternion)
+      }
+      _poseWant.copy(src.head.quat).multiply(vrm.scene.quaternion)
+      _poseQ.copy(_poseChain).invert().multiply(_poseWant)
+      head.quaternion.slerp(_poseQ, src.head.weight)
+      this.poseTouched = true
+    }
+
+    this.root.getWorldQuaternion(_poseRootQ)
+    for (const side of ['left', 'right'] as const) {
+      const pt = side === 'left' ? src.left : src.right
+      if (pt.weight < 0.001) continue
+      const upper = humanoid.getNormalizedBoneNode(side === 'left' ? 'leftUpperArm' : 'rightUpperArm')
+      const lower = humanoid.getNormalizedBoneNode(side === 'left' ? 'leftLowerArm' : 'rightLowerArm')
+      const hand = humanoid.getNormalizedBoneNode(side === 'left' ? 'leftHand' : 'rightHand')
+      if (!upper || !lower || !hand) continue
+      _poseV.copy(pt.pos).multiplyScalar(scale).applyMatrix4(this.root.matrixWorld)
+      // Avatars face +Z, so their left is +X. Elbow out to the side, down and slightly back.
+      _poseHint.set(side === 'left' ? 0.6 : -0.6, -1, -0.5).applyQuaternion(_poseRootQ)
+      if (applyTwoBoneIk(upper, lower, hand, _poseV, _poseHint, pt.weight)) this.poseTouched = true
+    }
+  }
+
+  /** Primitive avatar: the head sphere and two hand blocks follow the pose; at weight 0 they return to rest. */
+  private applyPosePrimitive(src: RemotePoseTracker | null): void {
+    const prim = this.primitive
+    if (!prim) return
+    const scale = Math.min(1.5, Math.max(0.5, this.eyeHeight() / REFERENCE_EYE_HEIGHT))
+    const hw = src?.head.weight ?? 0
+    if (hw > 0.001 && src) {
+      // The head group's origin is ~4 cm below the eyes the headset reports.
+      _poseV.copy(src.head.pos).multiplyScalar(scale)
+      _poseV.y -= 0.04
+      prim.head.position.set(0, 1.32, 0).lerp(_poseV, hw)
+      prim.head.quaternion.identity().slerp(src.head.quat, hw)
+    } else {
+      prim.head.position.set(0, 1.32, 0)
+      prim.head.quaternion.identity()
+    }
+    let any = hw > 0.001
+    for (let i = 0; i < 2; i++) {
+      const pt = src ? (i === 0 ? src.left : src.right) : null
+      const hand = prim.hands[i]
+      const w = pt?.weight ?? 0
+      hand.visible = w > 0.001
+      if (!pt || !hand.visible) continue
+      any = true
+      _poseV.copy(pt.pos).multiplyScalar(scale)
+      hand.position.set(i === 0 ? 0.3 : -0.3, 0.9, 0.1).lerp(_poseV, w)
+      hand.quaternion.identity().slerp(pt.quat, w)
+    }
+    this.poseTouched = any
   }
 
   private measureVrmHeight(vrm: VRM): number {

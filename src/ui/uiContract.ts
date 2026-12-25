@@ -17,6 +17,7 @@ import type {
 } from '../shared/types'
 import type { CharacterIndexEntry } from '../interop/townCharacters'
 import type { DiscoveredRoom } from '../net/DiscoverySession'
+import type { VoiceUi } from '../voice/types'
 import {
   AUDIBLE_RANGE_MAX,
   AUDIBLE_RANGE_MIN,
@@ -101,6 +102,8 @@ export type GameOverlayProps = {
   avatarThumbs: Readonly<Record<string, string>>
   onSendChat: (text: string) => void
   micState: MicState
+  /** Participant voice panel: who is speaking, per-person volume/mute. */
+  voice: VoiceUi
   onToggleMic: () => void
   onChatFocusChange: (focused: boolean) => void
   // avatar catalog

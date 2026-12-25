@@ -2830,6 +2830,9 @@ body {
   inline-size: 3rem;
   block-size: 3rem;
 }
+.m-meta-btn.is-pending {
+  color: var(--warn);
+}
 .m-btn.is-on {
   background: var(--success-tint);
   border-color: var(--success);

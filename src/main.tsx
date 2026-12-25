@@ -17,9 +17,5 @@ writeAppManifest({
   busVersion: BUS_VERSION,
   publishes: ['vrsns2-space-inbox'],
   consumes: ['character-index'],
-  reads: [
-    'tc-storage-did-identity-v1',
-    'tc-chat-did-identity-v1',
-    'tc-vrm-viewer-did-identity-v1',
-  ],
+  reads: [],
 })

@@ -145,6 +145,7 @@ export function App({ onOpenRealSpace, autoResume = true }: Props = {}) {
           avatarThumbs={session.avatarThumbs}
           onSendChat={session.sendChat}
           micState={session.micState}
+          voice={session.voice}
           onToggleMic={() => void session.toggleMic()}
           onChatFocusChange={(focused) => session.setInputEnabled(!focused)}
           avatars={session.avatars}

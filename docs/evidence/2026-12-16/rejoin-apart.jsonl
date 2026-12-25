@@ -1,0 +1,65 @@
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 1, "limit_s": 45, "seconds": {"P>F": 3.3, "F>P": 3.2, "P>V": 3.3, "V>P": 3.3}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 2, "limit_s": 45, "seconds": {"P>F": 3.4, "F>P": 3.2, "P>V": 3.0, "V>P": 3.2}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 3, "limit_s": 45, "seconds": {"P>F": 3.4, "F>P": 3.3, "P>V": 3.1, "V>P": 3.2}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 4, "limit_s": 45, "seconds": {"P>F": 3.4, "F>P": 3.2, "P>V": 3.2, "V>P": 3.2}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 5, "limit_s": 45, "seconds": {"P>F": 3.4, "F>P": 3.5, "P>V": 3.7, "V>P": 3.5}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 6, "limit_s": 45, "seconds": {"P>F": 3.7, "F>P": 3.3, "P>V": 3.4, "V>P": 3.3}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 7, "limit_s": 45, "seconds": {"P>F": 3.6, "F>P": 3.6, "P>V": 4.0, "V>P": 3.6}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 8, "limit_s": 45, "seconds": {"P>F": 3.7, "F>P": 3.3, "P>V": 3.3, "V>P": 3.3}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 9, "limit_s": 45, "seconds": {"P>F": 3.4, "F>P": 3.5, "P>V": 3.7, "V>P": 3.5}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 10, "limit_s": 45, "seconds": {"P>F": 3.8, "F>P": 3.3, "P>V": 3.6, "V>P": 3.4}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 11, "limit_s": 45, "seconds": {"P>F": 3.1, "F>P": 3.0, "P>V": 3.3, "V>P": 3.0}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 12, "limit_s": 45, "seconds": {"P>F": 3.5, "F>P": 3.4, "P>V": 3.5, "V>P": 3.5}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 13, "limit_s": 45, "seconds": {"P>F": 3.7, "F>P": 3.4, "P>V": 3.2, "V>P": 3.4}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 14, "limit_s": 45, "seconds": {"P>F": 4.2, "F>P": 4.2, "P>V": 4.2, "V>P": 4.2}}
+{"batch": "together", "build": "before", "standing": "same spot", "event": "reload", "round": 15, "limit_s": 45, "seconds": {"P>F": 3.3, "F>P": 3.1, "P>V": 3.7, "V>P": 3.1}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 1, "limit_s": 45, "seconds": {"P>F": 3.7, "F>P": 3.4, "P>V": 3.3, "V>P": 3.5}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 2, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 3, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 4, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 5, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 6, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 7, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 8, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 9, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 10, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 11, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "apart", "build": "before", "standing": "apart", "event": "reload", "round": 12, "limit_s": 45, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "cbase", "build": "before", "standing": "apart", "event": "reload", "round": 1, "limit_s": 20, "seconds": {"P>F": 2.9, "F>P": 3.1, "P>V": 2.9, "V>P": 2.9}}
+{"batch": "cbase", "build": "before", "standing": "apart", "event": "reload", "round": 2, "limit_s": 20, "seconds": {"P>F": 3.8, "F>P": 3.6, "P>V": 3.8, "V>P": 3.5}}
+{"batch": "cbase", "build": "before", "standing": "apart", "event": "reload", "round": 3, "limit_s": 20, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "cbase", "build": "before", "standing": "apart", "event": "reload", "round": 4, "limit_s": 20, "seconds": {"P>F": 3.9, "F>P": 3.9, "P>V": 3.9, "V>P": 3.9}}
+{"batch": "dbase", "build": "before", "standing": "apart", "event": "reload", "round": 1, "limit_s": 20, "seconds": {"P>F": 3.2, "F>P": 3.2, "P>V": 3.4, "V>P": 3.2}}
+{"batch": "dbase", "build": "before", "standing": "apart", "event": "reload", "round": 2, "limit_s": 20, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "dbase", "build": "before", "standing": "apart", "event": "reload", "round": 3, "limit_s": 20, "seconds": {"P>F": 4.3, "F>P": 4.2, "P>V": 4.1, "V>P": 4.2}}
+{"batch": "dbase", "build": "before", "standing": "apart", "event": "reload", "round": 4, "limit_s": 20, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "dbase", "build": "before", "standing": "apart", "event": "reload", "round": 5, "limit_s": 20, "seconds": {"P>F": 12.2, "F>P": 12.2, "P>V": 12.4, "V>P": 12.3}}
+{"batch": "cfix", "build": "before + one common overlay position", "standing": "apart", "event": "reload", "round": 1, "limit_s": 20, "seconds": {"P>F": 5.3, "F>P": 5.0, "P>V": 5.1, "V>P": 5.0}}
+{"batch": "cfix", "build": "before + one common overlay position", "standing": "apart", "event": "reload", "round": 2, "limit_s": 20, "seconds": {"P>F": 5.7, "F>P": 5.7, "P>V": 5.7, "V>P": 5.9}}
+{"batch": "cfix", "build": "before + one common overlay position", "standing": "apart", "event": "reload", "round": 3, "limit_s": 20, "seconds": {"P>F": 4.6, "F>P": 4.2, "P>V": 4.1, "V>P": 4.2}}
+{"batch": "cfix", "build": "before + one common overlay position", "standing": "apart", "event": "reload", "round": 4, "limit_s": 20, "seconds": {"P>F": 3.6, "F>P": 3.7, "P>V": 3.8, "V>P": 3.7}}
+{"batch": "dnew", "build": "after", "standing": "apart", "event": "reload", "round": 1, "limit_s": 20, "seconds": {"P>F": null, "F>P": null, "P>V": null, "V>P": null}}
+{"batch": "dnew", "build": "after", "standing": "apart", "event": "reload", "round": 2, "limit_s": 20, "seconds": {"P>F": 3.6, "F>P": 3.5, "P>V": 3.8, "V>P": 3.7}}
+{"batch": "dnew", "build": "after", "standing": "apart", "event": "reload", "round": 3, "limit_s": 20, "seconds": {"P>F": 4.5, "F>P": 4.4, "P>V": 4.2, "V>P": 4.4}}
+{"batch": "dnew", "build": "after", "standing": "apart", "event": "reload", "round": 4, "limit_s": 20, "seconds": {"P>F": 3.9, "F>P": 3.8, "P>V": 4.1, "V>P": 3.7}}
+{"batch": "dnew", "build": "after", "standing": "apart", "event": "reload", "round": 5, "limit_s": 20, "seconds": {"P>F": 3.8, "F>P": 3.7, "P>V": 3.8, "V>P": 3.7}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 1, "limit_s": 20, "seconds": {"P>F": 2.3, "F>P": 2.3, "P>V": 2.3, "V>P": 2.3}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 2, "limit_s": 20, "seconds": {"P>F": 3.5, "F>P": 3.3, "P>V": 3.1, "V>P": 3.3}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 3, "limit_s": 20, "seconds": {"P>F": 3.1, "F>P": 3.1, "P>V": 3.1, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 4, "limit_s": 20, "seconds": {"P>F": 3.5, "F>P": 3.5, "P>V": 3.5, "V>P": 3.5}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 5, "limit_s": 20, "seconds": {"P>F": 3.1, "F>P": 3.0, "P>V": 3.1, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 6, "limit_s": 20, "seconds": {"P>F": 2.9, "F>P": 3.1, "P>V": 3.1, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 7, "limit_s": 20, "seconds": {"P>F": 3.4, "F>P": 3.1, "P>V": 3.2, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 8, "limit_s": 20, "seconds": {"P>F": 2.7, "F>P": 2.5, "P>V": 2.5, "V>P": 2.5}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 9, "limit_s": 20, "seconds": {"P>F": 3.3, "F>P": 3.3, "P>V": 3.3, "V>P": 3.3}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 10, "limit_s": 20, "seconds": {"P>F": 3.8, "F>P": 3.7, "P>V": 4.0, "V>P": 3.9}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 11, "limit_s": 20, "seconds": {"P>F": 3.4, "F>P": 3.1, "P>V": 3.2, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 12, "limit_s": 20, "seconds": {"P>F": 3.4, "F>P": 3.1, "P>V": 3.2, "V>P": 3.1}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 13, "limit_s": 20, "seconds": {"P>F": 3.9, "F>P": 3.9, "P>V": 3.9, "V>P": 3.9}}
+{"batch": "fnew", "build": "after", "standing": "apart", "event": "reload", "round": 14, "limit_s": 20, "seconds": {"P>F": 3.1, "F>P": 3.0, "P>V": 3.1, "V>P": 3.0}}
+{"batch": "ebase", "build": "before", "standing": "apart", "event": "links closed", "round": 1, "limit_s": 60, "seconds": {"P>F": null, "F>P": null, "F>V": null}}
+{"batch": "ebase", "build": "before", "standing": "apart", "event": "links closed", "round": 2, "limit_s": 60, "seconds": {"P>F": null, "F>P": null, "F>V": null}}
+{"batch": "ebase", "build": "before", "standing": "apart", "event": "links closed", "round": 3, "limit_s": 60, "seconds": {"P>F": null, "F>P": null, "F>V": null}}
+{"batch": "enew", "build": "after", "standing": "apart", "event": "links closed", "round": 1, "limit_s": 60, "seconds": {"P>F": 3.8, "F>P": 4.1, "F>V": 3.9}}
+{"batch": "enew", "build": "after", "standing": "apart", "event": "links closed", "round": 2, "limit_s": 60, "seconds": {"P>F": 54.2, "F>P": 54.4, "F>V": 54.0}}
+{"batch": "enew", "build": "after", "standing": "apart", "event": "links closed", "round": 3, "limit_s": 60, "seconds": {"P>F": 4.3, "F>P": 4.3, "F>V": 4.5}}

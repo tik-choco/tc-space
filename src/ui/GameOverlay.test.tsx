@@ -37,6 +37,7 @@ const session = {
   worldPolicy: 'owner',
   ownPlacedCount: 0,
   micState: 'off',
+  voice: { rows: [], selfSpeaking: false, blocked: false, setVolume: vi.fn(), setMuted: vi.fn(), muteAll: vi.fn(), resume: vi.fn() },
 }
 
 type ElementProps = {
@@ -54,7 +55,7 @@ function elements(children: ComponentChildren): VNode<ElementProps>[] {
 
 function roomHint(peerCount: number, showFriendInvite = false) {
   stateIndex = 0
-  const overlay = GameOverlay({ ...session, peerCount, showFriendInvite } as GameOverlayProps)
+  const overlay = GameOverlay({ ...session, peerCount, showFriendInvite } as unknown as GameOverlayProps)
   return elements(overlay.props.children).find((element) => element.props.class === 'hud-pill room-empty-hint')
 }
 

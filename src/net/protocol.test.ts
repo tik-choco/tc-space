@@ -26,6 +26,7 @@ import {
   MSG_PROFILE,
   MSG_ROOM_ANNOUNCE,
   MSG_STATE,
+  MSG_LEAVE,
   MSG_STATE_REQ,
   MSG_WORLD,
   OBJECTS_MAX,
@@ -120,6 +121,7 @@ describe('encode/decode round trip', () => {
     const bytes = encode({ kind: MSG_STATE_REQ })
     expect(bytes.length).toBe(1)
     expect(decode(bytes)).toEqual({ kind: MSG_STATE_REQ })
+    expect(decode(encode({ kind: MSG_LEAVE }))).toEqual({ kind: MSG_LEAVE })
   })
 
   it('round-trips a world environment and a reset', () => {

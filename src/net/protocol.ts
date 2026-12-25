@@ -126,6 +126,51 @@ export const MSG_OBJ_STATE = 0x0b
  * playback metadata; peers fetch the same immutable audio bytes by CID.
  */
 export const MSG_NPC_SPEECH = 0x0c
+/**
+ * Immersive (WebXR) upper-body pose of a presenting player (DELIVERY_UNRELIABLE,
+ * ~15-20 Hz): head + both hands in the AVATAR ROOT frame (origin = feet, rotated
+ * by the `ry` of MSG_STATE), see XrPose. Rides ALONGSIDE MSG_STATE, never instead
+ * of it — an older build ignores this kind (decode() falls to `default`) and
+ * still sees the VR user's position/heading from MSG_STATE. `a:0` is the explicit
+ * "left VR" marker; receivers also time a pose out on their own (see
+ * xr/remotePose.ts), so a lost end marker cannot leave arms stuck.
+ */
+export const MSG_POSE = 0x0d
+/**
+ * "I have left the room you know me from" — no body. Sent to each person of
+ * that room over the discovery lobby, the one link to them that outlives the
+ * room (see RoomSession.leave). It names no room: a lobby link may be relayed,
+ * and a private room's id is a secret.
+ */
+export const MSG_LEAVE = 0x0e
+/** "I am speaking right now" — no body, about once a second to the room (DELIVERY_UNRELIABLE). See RoomSession.checkVoices. */
+export const MSG_SPEAKING = 0x0f
+/** "You are speaking and I hear nothing" — no body, to the speaker (DELIVERY_UNRELIABLE). */
+export const MSG_UNHEARD = 0x10
+
+/** Kinds that are nothing but their first byte. */
+type BareKind = typeof MSG_STATE_REQ | typeof MSG_LEAVE | typeof MSG_SPEAKING | typeof MSG_UNHEARD
+const BARE_KINDS: ReadonlySet<number> = new Set<BareKind>([MSG_STATE_REQ, MSG_LEAVE, MSG_SPEAKING, MSG_UNHEARD])
+
+/** One tracked point: position (m) + unit quaternion, in the avatar root frame. */
+export interface XrPoint {
+  x: number
+  y: number
+  z: number
+  qx: number
+  qy: number
+  qz: number
+  qw: number
+}
+
+/** Upper-body pose; a null point is "not tracked right now" (e.g. a hand out of view). */
+export interface XrPose {
+  /** false = the explicit end marker (all points null). */
+  active: boolean
+  head: XrPoint | null
+  left: XrPoint | null
+  right: XrPoint | null
+}
 
 export interface NpcSpeechMessage {
   objectId: string
@@ -177,7 +222,7 @@ export type NetMessage =
   | { kind: typeof MSG_STATE; state: PlayerState }
   | { kind: typeof MSG_CHAT; text: string }
   | { kind: typeof MSG_PROFILE; profile: PlayerProfile }
-  | { kind: typeof MSG_STATE_REQ }
+  | { kind: BareKind }
   | { kind: typeof MSG_WORLD; env: WorldEnvironment | null; skybox: Skybox | null }
   | { kind: typeof MSG_OBJECTS; objects: PlacedObject[] }
   | { kind: typeof MSG_ROOM_ANNOUNCE; rooms: RoomAnnounceEntry[] }
@@ -186,9 +231,18 @@ export type NetMessage =
   | { kind: typeof MSG_INPUT; inputs: ScriptInput[] }
   | { kind: typeof MSG_OBJ_STATE; states: ObjectState[] }
   | ({ kind: typeof MSG_NPC_SPEECH } & NpcSpeechMessage)
+  | { kind: typeof MSG_POSE; pose: XrPose }
 
 // Defensive limits applied to peer-supplied data.
 export const POS_LIMIT = 1000
+/**
+ * Bounds for a MSG_POSE point in the avatar root frame (metres). Horizontal is
+ * generous (room-scale offset between feet and head + arms); vertical covers a
+ * tall user reaching up. Out-of-range values are CLAMPED, not rejected.
+ */
+export const POSE_XZ_LIMIT = 4
+export const POSE_Y_MIN = -0.5
+export const POSE_Y_MAX = 3.5
 export const TEXT_MAX_LEN = 1000
 export const NAME_MAX_LEN = 40
 export const CID_MAX_LEN = 128
@@ -395,6 +449,9 @@ export function encode(msg: NetMessage): Uint8Array {
       body = sanitizeProfile(msg.profile)
       break
     case MSG_STATE_REQ:
+    case MSG_LEAVE:
+    case MSG_SPEAKING:
+    case MSG_UNHEARD:
       body = undefined
       break
     case MSG_WORLD:
@@ -418,6 +475,9 @@ export function encode(msg: NetMessage): Uint8Array {
     case MSG_OBJ_STATE:
       body = { states: msg.states }
       break
+    case MSG_POSE:
+      body = encodePose(msg.pose)
+      break
     case MSG_NPC_SPEECH:
       body = { objectId: msg.objectId, text: msg.text, utteranceId: msg.utteranceId, cid: msg.cid, mime: msg.mime }
       break
@@ -427,6 +487,50 @@ export function encode(msg: NetMessage): Uint8Array {
   frame[0] = msg.kind
   frame.set(json, 1)
   return frame
+}
+
+const round = (v: number, places: number): number => {
+  const k = 10 ** places
+  return Math.round(v * k) / k
+}
+
+function encodePoint(p: XrPoint | null): number[] | null {
+  // mm positions and 1e-4 quaternion components: ~0.01 deg, far below what a
+  // 15 Hz avatar pose can show, and keeps a frame near 150 bytes of JSON.
+  return p
+    ? [round(p.x, 3), round(p.y, 3), round(p.z, 3), round(p.qx, 4), round(p.qy, 4), round(p.qz, 4), round(p.qw, 4)]
+    : null
+}
+
+function encodePose(pose: XrPose): unknown {
+  if (!pose.active) return { a: 0 }
+  return { a: 1, h: encodePoint(pose.head), l: encodePoint(pose.left), r: encodePoint(pose.right) }
+}
+
+/**
+ * Validates one wire point: 7 finite numbers, position clamped to the pose box,
+ * quaternion normalised. A non-array / wrong length / non-finite / degenerate
+ * (near-zero or absurdly large) quaternion yields null, i.e. "not tracked" —
+ * it never sinks the other points of the frame.
+ */
+export function parsePosePoint(raw: unknown): XrPoint | null {
+  if (!Array.isArray(raw) || raw.length !== 7) return null
+  const v = raw as unknown[]
+  for (let i = 0; i < 7; i++) {
+    if (typeof v[i] !== 'number' || !Number.isFinite(v[i] as number)) return null
+  }
+  const n = v as number[]
+  const len = Math.hypot(n[3], n[4], n[5], n[6])
+  if (!(len > 1e-3) || len > 1e3) return null
+  return {
+    x: Math.min(POSE_XZ_LIMIT, Math.max(-POSE_XZ_LIMIT, n[0])),
+    y: Math.min(POSE_Y_MAX, Math.max(POSE_Y_MIN, n[1])),
+    z: Math.min(POSE_XZ_LIMIT, Math.max(-POSE_XZ_LIMIT, n[2])),
+    qx: n[3] / len,
+    qy: n[4] / len,
+    qz: n[5] / len,
+    qw: n[6] / len,
+  }
 }
 
 /** Convenience wrapper around encode() for DiscoverySession's gossip broadcasts. */
@@ -1416,7 +1520,7 @@ export function decode(data: Uint8Array): NetMessage | null {
   }
   const kind = data[0]
 
-  if (kind === MSG_STATE_REQ) return { kind: MSG_STATE_REQ }
+  if (BARE_KINDS.has(kind)) return { kind: kind as BareKind }
 
   const body = parseBody(data)
   if (!body) return null
@@ -1546,6 +1650,17 @@ export function decode(data: Uint8Array): NetMessage | null {
         cid: body.cid,
         mime: body.mime,
       }
+    }
+    case MSG_POSE: {
+      // `a` must be an explicit 0/1: a frame without it is not ours.
+      if (body.a === 0) return { kind: MSG_POSE, pose: { active: false, head: null, left: null, right: null } }
+      if (body.a !== 1) return null
+      const head = parsePosePoint(body.h)
+      const left = parsePosePoint(body.l)
+      const right = parsePosePoint(body.r)
+      // A "live" frame with nothing tracked carries no information.
+      if (!head && !left && !right) return null
+      return { kind: MSG_POSE, pose: { active: true, head, left, right } }
     }
     case MSG_ROOM_ANNOUNCE: {
       if (!Array.isArray(body.rooms)) return null

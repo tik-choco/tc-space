@@ -16,7 +16,7 @@ Live: https://tik-choco.github.io/tc-space/
 - Walk/run motions are first-party clips made by tik-choco (from tc-vrsns); all other animation (idle/jump/fall) is **procedurally generated** in code. The default avatar is built from primitives — the repository ships no third-party models or motions
 - Content management is compatible with tc-storage (defensively reads `tc-storage-snapshot-v1`, fetches VRM bytes by CID)
 - VRM / profile / DID follow the data-contracts spec (`protocol/docs/data-contracts`) and interoperate with tc-storage, tc-pdf-viewer, tc-translate, tc-note, tc-chat, and tc-vrm-viewer (shared OPFS/mistlib store on the same origin)
-- Render loop uses `renderer.setAnimationLoop` — designed for future WebXR (VR) support
+- Render loop uses `renderer.setAnimationLoop` — shared with WebXR (see [Immersive VR](#immersive-vr))
 
 ## Role
 
@@ -50,9 +50,63 @@ cp .env.example .env   # Optional: MISTLIB_LOCAL for local engine development
 npm run dev
 ```
 
-The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mistlib-web`. CI installs the latest versions of both before type-checking and building.
+The engine and JS wrapper come from npm: `@tik-choco/mistlib` and `@tik-choco/mistlib-web`. The deploy ships the locked versions, or the latest wrapper and the engine it supports once that engine is newer.
 
 Branches: `main` (release) / `develop` (work).
+
+## Immersive VR
+
+Experimental: checked with an emulated headset only, not yet on a real one. Separate from
+the tabletop AR below.
+
+Open TC Space over HTTPS (or `localhost`) in the headset's browser, join a room, and press
+**Enter VR**. The button appears only where the browser reports `immersive-vr` support.
+People in the same room on a PC or phone see your head and both hands move.
+
+| Input | Action |
+|---|---|
+| Left stick | Walk, relative to where you look (2.2 m/s) |
+| Right stick | Turn in 30° steps |
+| Right A | Jump |
+| Left X | Microphone on/off |
+| B / Y | Settings: smooth or teleport movement, snap or smooth turning, exit |
+| Trigger | Interact with the object you point at |
+
+Low in your view, the headset shows your microphone (on, off, waiting for permission, error)
+and the names of the people talking, including anyone behind you. While the settings are
+open it moves above them.
+
+With teleport movement, push the left stick forward to aim and release it to go. The edges
+of the view darken while the stick moves you. Walking around your real room moves the
+avatar by the same distance. Hand tracking without controllers shows your hands, but
+movement needs controllers.
+
+The default avatar shows a head and two hands. On a VRM, the arms follow your hands; the
+legs, spine and wrists keep the normal animation. Head and hand positions go only to
+people in the room, as `MSG_POSE` (`0x0d`, about 18 per second). Older builds ignore it and
+still see where you stand.
+
+When you join a room, you are placed about two metres from the people already there, facing
+them. Once you move or look around yourself, you are not placed again.
+`npm run test:e2e:newcomers` follows a PC, a phone and an emulated headset from the first
+page to a conversation.
+
+`npm run test:e2e:immersive` checks a build with an emulated Quest 3 (iwer), a PC and a
+phone in one room.
+
+## Voice
+
+Voices come from where each person stands: full volume within 8 m, fading to silence at
+60 m. Open the participant count at the top left to see who is speaking and to set each
+person's volume (0–200%) or mute them. These settings affect only what you hear and last
+until you reload the page.
+
+Your voice goes only to the people in your room. It stops at once when somebody leaves or
+changes rooms. When a connection just dies, it stops as soon as WebRTC notices (about 6–8
+seconds in our test), and goes on once they are back.
+
+`npm run test:e2e:voice` checks this with a synthetic microphone, and
+`npm run test:e2e:voice-leave` checks leaving, changing rooms and losing the connection.
 
 ## Real-space mode (tabletop AR)
 
@@ -161,12 +215,16 @@ a memo, close the page, and find the envelope later, in any paired browser. Code
 - E2E verification: `npm run test:e2e` (Playwright; two headless browsers join
   a real room over Nostr signaling + WebRTC and assert discovery, position
   sync, and chat). Needs network access; not run in CI.
+- The built page carries a Content-Security-Policy (`vite.config.ts`; the dev
+  server does not). After adding a feature that loads scripts, workers or
+  WebAssembly, run `npm run build && npm run test:e2e:csp`; it uses no network.
 
 ## Web Storage keys
 
-- Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`, `tc-shared-did-identity-cid-v1`
+- Shared localStorage (no prefix, kept exact): `tc-shared-profile-cid-v1`, `tc-shared-profile-v1`
 - Read-only foreign localStorage: `tc-storage-snapshot-v1`
-- App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room), `tc-vrsns2-did-identity-v1`
+- App-local localStorage: `tc-vrsns2:profile-v1` (name/color/avatar CID), `tc-vrsns2:room-v1` (last room)
+- App-local localStorage for VR comfort settings: `tc-vrsns2:xr-prefs-v1` (movement and turning mode)
 - App-local localStorage for real-space mode: `tc-vrsns2:real-space-v1` (resident ID and position)
 - App-local localStorage for the MISTL Companion connection: `tc-vrsns2:companion-v1` (address and device token)
 - App-local **sessionStorage**: `tc-vrsns2:node-id` — per-tab on purpose; a

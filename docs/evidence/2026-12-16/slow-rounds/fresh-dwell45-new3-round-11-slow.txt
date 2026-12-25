@@ -1,0 +1,141 @@
+batch=fresh-dwell45 label=new3 round=11 final={"Vera->Fumi": 30, "Fumi->Vera": 30.3, "Paul->Vera": 36.9, "Vera->Paul": 45.3}
+state captured 26.218 s after the reload; times are UTC
+
+## Vera 2026-12-15T17:50:21.101Z peers=[] room=[] other rooms=4
+17:50:02.147 INFO Initializing Mist Engine WASM bindings for Vera
+17:50:20.615 INFO Received Request from: Paul
+17:50:20.615 INFO Initiating connect to: Paul
+17:50:20.615 INFO Connecting to peer: Paul
+17:50:20.629 INFO Connection watchdog armed: peer=Paul, phase=negotiation, timeout_ms=15000
+17:50:20.975 INFO Received Request from: Paul
+17:50:20.975 INFO Ignoring Request from Paul because an active session already exists
+17:50:21.155 INFO Received Request from: Paul
+17:50:21.155 INFO Initiating connect to: Paul
+17:50:21.156 INFO Connecting to peer: Paul
+17:50:21.156 INFO Connection watchdog armed: peer=Paul, phase=negotiation, timeout_ms=15000
+17:50:21.340 WARN Negotiation signal Offer to Paul attempt=2 result=sent
+17:50:21.573 WARN Negotiation signal Offer to Paul attempt=2 result=sent
+17:50:21.631 WARN Retrying ICE candidate to Paul sequence=0 attempt=2 result=sent
+17:50:21.682 WARN Retrying ICE candidate to Paul sequence=1 attempt=2 result=sent
+17:50:21.685 WARN Retrying ICE candidate to Paul sequence=2 attempt=2 result=sent
+17:50:21.751 WARN Retrying ICE candidate to Paul sequence=0 attempt=2 result=sent
+17:50:21.753 WARN Retrying ICE candidate to Paul sequence=1 attempt=2 result=sent
+17:50:21.811 WARN Retrying ICE candidate to Paul sequence=2 attempt=2 result=sent
+17:50:22.088 WARN Negotiation signal Offer to Paul attempt=3 result=sent
+17:50:22.338 WARN Negotiation signal Offer to Paul attempt=3 result=sent
+17:50:22.401 WARN Retrying ICE candidate to Paul sequence=0 attempt=3 result=sent
+17:50:22.464 WARN Retrying ICE candidate to Paul sequence=1 attempt=3 result=sent
+17:50:22.467 WARN Retrying ICE candidate to Paul sequence=2 attempt=3 result=sent
+17:50:22.502 WARN Retrying ICE candidate to Paul sequence=0 attempt=3 result=sent
+17:50:22.502 WARN Retrying ICE candidate to Paul sequence=1 attempt=3 result=sent
+17:50:22.559 WARN Retrying ICE candidate to Paul sequence=2 attempt=3 result=sent
+17:50:23.681 WARN Negotiation signal Offer to Paul attempt=4 result=sent
+17:50:23.879 WARN Negotiation signal Offer to Paul attempt=4 result=sent
+17:50:23.921 WARN Retrying ICE candidate to Paul sequence=0 attempt=4 result=sent
+17:50:24.039 WARN Retrying ICE candidate to Paul sequence=1 attempt=4 result=sent
+17:50:24.039 WARN Retrying ICE candidate to Paul sequence=2 attempt=4 result=sent
+17:50:24.053 WARN Retrying ICE candidate to Paul sequence=0 attempt=4 result=sent
+17:50:24.053 WARN Retrying ICE candidate to Paul sequence=1 attempt=4 result=sent
+17:50:24.092 WARN Retrying ICE candidate to Paul sequence=2 attempt=4 result=sent
+17:50:25.201 INFO Received Request from: Fumi
+17:50:26.750 WARN Negotiation signal Offer to Paul attempt=5 result=sent
+17:50:26.750 WARN Negotiation ACK exhausted for Offer to Paul
+17:50:26.941 WARN Negotiation signal Offer to Paul attempt=5 result=sent
+17:50:26.955 WARN Negotiation ACK exhausted for Offer to Paul
+17:50:26.955 WARN Retrying ICE candidate to Paul sequence=0 attempt=5 result=sent
+17:50:26.955 WARN ICE candidate ACK exhausted for Paul sequence=0
+17:50:27.055 WARN Retrying ICE candidate to Paul sequence=1 attempt=5 result=sent
+17:50:27.055 WARN ICE candidate ACK exhausted for Paul sequence=1
+17:50:27.080 WARN Retrying ICE candidate to Paul sequence=2 attempt=5 result=sent
+17:50:27.085 WARN ICE candidate ACK exhausted for Paul sequence=2
+17:50:27.088 WARN Retrying ICE candidate to Paul sequence=0 attempt=5 result=sent
+17:50:27.088 WARN ICE candidate ACK exhausted for Paul sequence=0
+17:50:27.091 WARN Retrying ICE candidate to Paul sequence=1 attempt=5 result=sent
+17:50:27.091 WARN ICE candidate ACK exhausted for Paul sequence=1
+17:50:27.103 WARN Retrying ICE candidate to Paul sequence=2 attempt=5 result=sent
+17:50:27.103 WARN ICE candidate ACK exhausted for Paul sequence=2
+17:50:33.106 INFO ICE Connection state to Paul changed to: Checking
+17:50:33.550 INFO ICE Connection state to Paul changed to: Checking
+
+## Paul 2026-12-15T17:50:21.347Z peers=['Fumi'] room=['Fumi'] other rooms=4
+17:50:09.167 INFO [PairBackoff] action=retry node=Vera next_delay_ms=21186
+17:50:09.177 INFO [PairBackoff] action=sent node=Vera
+17:50:09.443 INFO Received Rejoin from Vera ; tearing down stale peer state
+17:50:09.443 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:50:09.443 INFO Received Request from: Vera
+17:50:09.444 INFO Received Request from: Vera
+17:50:21.639 INFO Received Request from: Vera
+17:50:21.640 INFO Received Request from: Vera
+17:50:21.643 INFO Received Offer from: Vera
+17:50:21.652 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:50:21.805 INFO Received Request from: Vera
+17:50:21.882 INFO Received Offer from: Vera
+17:50:32.009 INFO Received Offer from: Vera
+17:50:32.011 INFO Received Offer from: Vera
+17:50:32.090 INFO Received Offer from: Vera
+17:50:32.090 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:50:32.303 INFO Connection watchdog armed: peer=Vera, phase=connectivity, timeout_ms=15000
+17:50:32.826 INFO Connection watchdog armed: peer=Vera, phase=connectivity, timeout_ms=15000
+17:50:32.838 INFO Received Offer from: Vera
+17:50:32.839 INFO Received Offer from: Vera
+17:50:32.839 INFO Received Offer from: Vera
+17:50:32.840 INFO Received Offer from: Vera
+17:50:32.842 INFO Received Request from: Vera
+17:50:32.866 WARN Negotiation signal Answer to Vera attempt=2 result=sent
+17:50:33.261 INFO ICE Connection state to Vera changed to: Checking
+17:50:33.261 INFO ICE Connection state to Vera changed to: Connected
+17:50:33.308 WARN Negotiation signal Answer to Vera attempt=2 result=sent
+17:50:33.684 INFO ICE Connection state to Vera changed to: Checking
+17:50:33.691 INFO ICE Connection state to Vera changed to: Connected
+17:50:33.734 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:50:33.734 WARN Negotiation signal Answer to Vera attempt=3 result=sent
+17:50:34.096 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:50:34.132 WARN Negotiation signal Answer to Vera attempt=3 result=sent
+17:50:34.518 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+17:50:34.929 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+
+## Fumi 2026-12-15T17:50:35.222Z peers=['Paul'] room=['Paul'] other rooms=9
+17:49:57.698 INFO [ConnTiming] peer=Vera kind=forgotten age_ms=11649
+17:49:57.727 INFO [ConnTiming] peer=Vera kind=forgotten age_ms=11660
+17:49:57.729 INFO [PairBackoff] action=admit node=Vera interval_ms=60000
+17:49:57.729 INFO [PairBackoff] action=retry node=Vera next_delay_ms=6902
+17:49:57.729 INFO [PairBackoff] action=sent node=Vera
+17:49:58.010 INFO Received Request from: Vera
+17:49:58.010 INFO Initiating connect to: Vera
+17:49:58.010 INFO Connecting to peer: Vera
+17:49:58.022 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:49:59.257 WARN Negotiation signal Offer to Vera attempt=2 result=sent
+17:50:00.136 WARN Negotiation signal Offer to Vera attempt=3 result=sent
+17:50:00.437 WARN Retrying ICE candidate to Vera sequence=0 attempt=2 result=sent
+17:50:00.578 WARN Retrying ICE candidate to Vera sequence=1 attempt=2 result=sent
+17:50:00.694 WARN Retrying ICE candidate to Vera sequence=2 attempt=2 result=sent
+17:50:01.225 WARN Retrying ICE candidate to Vera sequence=0 attempt=3 result=sent
+17:50:01.404 WARN Retrying ICE candidate to Vera sequence=1 attempt=3 result=sent
+17:50:01.859 WARN Retrying ICE candidate to Vera sequence=2 attempt=3 result=sent
+17:50:02.038 WARN Negotiation signal Offer to Vera attempt=4 result=sent
+17:50:02.850 WARN Retrying ICE candidate to Vera sequence=0 attempt=4 result=sent
+17:50:03.119 WARN Retrying ICE candidate to Vera sequence=1 attempt=4 result=sent
+17:50:03.461 WARN Retrying ICE candidate to Vera sequence=2 attempt=4 result=sent
+17:50:14.613 WARN Negotiation signal Offer to Vera attempt=5 result=sent
+17:50:14.613 WARN Negotiation ACK exhausted for Offer to Vera
+17:50:14.613 WARN Retrying ICE candidate to Vera sequence=0 attempt=5 result=sent
+17:50:14.613 WARN ICE candidate ACK exhausted for Vera sequence=0
+17:50:14.613 WARN Retrying ICE candidate to Vera sequence=1 attempt=5 result=sent
+17:50:14.613 WARN ICE candidate ACK exhausted for Vera sequence=1
+17:50:14.613 WARN Retrying ICE candidate to Vera sequence=2 attempt=5 result=sent
+17:50:14.613 WARN ICE candidate ACK exhausted for Vera sequence=2
+17:50:14.616 INFO [PairBackoff] action=extend node=Vera delay_ms=6322
+17:50:14.627 WARN Dropping 1 queued reliable message(s) for Vera on peer teardown
+17:50:14.627 WARN Connection timeout to Vera. fail-fast cleanup (attempt_id=4, phase=negotiation, timeout_ms=15000, remote_description_set=false, ice_state=New, pc_state=New, channels=3, reliable_open=false).
+17:50:24.920 INFO Received Rejoin from Vera ; tearing down stale peer state
+17:50:24.920 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:50:24.920 INFO Received Request from: Vera
+17:50:24.920 INFO Resetting stale peer state before reconnect: Vera
+17:50:24.920 INFO cleanup_peer_connection: node=Vera, close_pc=true, isolation_recovery=Skip
+17:50:24.920 INFO Initiating connect to: Vera
+17:50:24.920 INFO Connecting to peer: Vera
+17:50:24.932 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
+17:50:24.932 INFO Received Request from: Vera
+17:50:24.934 INFO Initiating connect to: Vera
+17:50:24.934 INFO Connecting to peer: Vera
+17:50:24.934 INFO Connection watchdog armed: peer=Vera, phase=negotiation, timeout_ms=15000
